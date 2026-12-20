@@ -1,0 +1,70 @@
+# Crafting advice and gear targets from the prose of
+# https://maxroll.gg/poe2/build-guides/the-dagger-shadow-leveling-guide
+# (read 2026-12-19). Only what the guide says; edit freely.
+#
+# when: all must hold. normal | magic | rare | ranked_prefix:N | open_prefix |
+#       open_suffix | base_better
+
+[[rule]]
+max_level = 9
+when = ["normal"]
+advice = "Orb of Transmutation + Orb of Augmentation if you can spare them."
+
+[[rule]]
+max_level = 9
+slots = ["Weapon", "Offhand"]
+when = ["base_better"]
+advice = "Upgrading to a new base is the most important thing at this level."
+
+[[rule]]
+min_level = 10
+slots = ["Weapon", "Offhand", "Weapon2"]
+when = ["normal"]
+advice = "Worth crafting: Transmutation + Augmentation, or an Orb of Alchemy."
+
+[[rule]]
+min_level = 10
+slots = ["Weapon", "Offhand", "Weapon2"]
+when = ["magic", "ranked_prefix:3"]
+advice = "Good damage prefix: Regal Orb it (or an Essence such as Lesser Essence of Abrasion)."
+
+[[rule]]
+min_level = 10
+slots = ["Weapon", "Offhand", "Weapon2"]
+when = ["rare", "ranked_prefix:3"]
+advice = "Keeper: Blacksmith's Whetstones, then Artificer's Orb + Lesser Iron Rune."
+
+[[rule]]
+max_level = 29
+slots = ["Weapon", "Offhand", "Weapon2"]
+when = ["rare", "open_prefix"]
+advice = "Hold Exalted Orbs until level 30+."
+
+[[rule]]
+min_level = 30
+slots = ["Weapon", "Offhand", "Weapon2"]
+when = ["rare", "open_prefix", "ranked_prefix:3"]
+advice = "Empty prefix on a strong weapon: an Exalted Orb is reasonable. Suffixes matter far less."
+
+[[rule]]
+max_level = 64
+when = ["rare"]
+advice = "Never Chaos Orb during the campaign."
+
+[[rule]]
+slots = ["Flask1", "Flask2"]
+when = ["normal"]
+advice = "Transmutation + Augmentation on flasks when you can spare them."
+
+[[rule]]
+min_level = 5
+slots = ["Ring", "Ring2"]
+when = ["normal"]
+advice = "Transmutation + Augmentation for a chance at flat damage."
+
+[[target]]
+text = "Mana Leech"
+min_level = 21
+slots = ["Ring", "Ring2", "Gloves", "Weapon", "Offhand"]
+stats = ["base_mana_leech_from_physical_attack_damage_permyriad",
+         "local_mana_leech_from_physical_damage_permyriad"]
