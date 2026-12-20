@@ -110,6 +110,11 @@ class GameDataTest(unittest.TestCase):
         self.assertEqual(GD.stat_text("base_maximum_life"), "# to maximum Life")
         self.assertEqual(GD.stat_text("no_such_stat"), "no_such_stat")
 
+    def test_shown_converts_raw_units_back_to_display(self):
+        self.assertEqual(GD.shown("base_mana_leech_from_physical_attack_damage_permyriad", 550), 5.5)
+        self.assertEqual(GD.shown("base_maximum_life", 35), 35)
+        self.assertEqual(GD.shown("no_such_stat", 7), 7)
+
     def test_knows_stat(self):
         self.assertTrue(GD.knows_stat("base_maximum_life"))
         self.assertFalse(GD.knows_stat("filters.misc.mystery"))

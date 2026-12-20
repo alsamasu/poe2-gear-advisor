@@ -96,6 +96,7 @@ class GameData:
         self._templates: dict[str, list[_Template]] = {}
         self._texts: dict[str, str] = {}
         self._stats: set[str] = set()
+        self._scales: dict[str, float] = {}
         self._index_mods(mods)
 
     @classmethod
@@ -159,6 +160,8 @@ class GameData:
         if not any(t.pattern.pattern == template.pattern.pattern and t.ids == template.ids
                    for t in bucket):
             bucket.append(template)
+        for stat, scale in zip(stats, template.scales):
+            self._scales.setdefault(stat["id"], scale)
         for stat in stats:
             self._texts.setdefault(stat["id"], skeleton(line).lstrip("+"))
 
@@ -213,6 +216,10 @@ class GameData:
 
     def knows_stat(self, stat_id: str) -> bool:
         return stat_id in self._stats
+
+    def shown(self, stat_id: str, raw: float) -> float:
+        """A raw stat value in the units the game displays (leech 550 -> 5.5)."""
+        return round(raw / self._scales.get(stat_id, 1.0), 4)
 
     def stat_text(self, stat_id: str) -> str:
         return self._texts.get(stat_id, stat_id)
