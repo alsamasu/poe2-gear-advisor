@@ -271,6 +271,38 @@ class AdvisorTest(unittest.TestCase):
         self.assertEqual((rows[0].label, rows[0].new, rows[0].old, rows[0].arrow), ("Physical DPS", "63.4", "?", "?"))
         self.assertEqual((rows[1].old, rows[1].arrow), ("17.0%", "v"))
 
+    def test_item_in_a_worn_slot_is_recorded_without_any_other_key(self):
+        m = self.adv.evaluate_item(ring(5, "ring5"), 10.0, zone="worn-right")
+        self.assertEqual((m.state, m.headline), ("worn", "Wearing: Ring 2"))
+        self.assertTrue(m.rows)
+        self.assertEqual(self.adv.store.get("Ring2")[0].name, "ring5")
+        self.assertIsNone(self.adv.store.get("Ring"))
+        m = self.adv.evaluate_item(ring(7, "ring7"), 11.0, zone="worn-left")
+        self.assertEqual(m.headline, "Wearing: Ring")
+        self.assertEqual(self.adv.store.get("Ring2")[0].name, "ring5")
+
+    def test_single_slot_items_ignore_the_side(self):
+        self.assertEqual(self.adv.evaluate_item(belt(10), 0, zone="worn-right").headline, "Wearing: Belt")
+
+    def test_the_same_item_cannot_be_worn_twice(self):
+        self.adv.evaluate_item(ring(5, "ring5"), 10.0, zone="worn-left")
+        self.adv.evaluate_item(ring(5, "ring5"), 11.0, zone="worn-right")
+        self.assertIsNone(self.adv.store.get("Ring"))
+        self.assertEqual(self.adv.store.get("Ring2")[0].name, "ring5")
+
+    def test_worn_item_seen_in_the_backpack_is_forgotten(self):
+        self.adv.evaluate_item(belt(10), 10.0, zone="worn-left")
+        m = self.adv.evaluate_item(belt(10), 20.0, zone="bag")
+        self.assertEqual((m.state, m.headline), ("unworn", "This was your Belt - no longer worn"))
+        self.assertIsNone(self.adv.store.get("Belt"))
+        self.assertIn("Hold", " ".join(m.extra))
+
+    def test_without_a_known_area_nothing_is_recorded_or_forgotten(self):
+        self.adv.evaluate_item(belt(10), 10.0, zone="worn-left")
+        m = self.adv.evaluate_item(belt(10), 20.0)
+        self.assertEqual(m.state, "verdict")
+        self.assertIsNotNone(self.adv.store.get("Belt"))
+
     def test_panel_names_the_character_and_level(self):
         self.wear(belt(10), "Belt")
         self.assertEqual(self.see(belt(20)).bracket, "Level 10+ - from level 10 | mcrphase 12")

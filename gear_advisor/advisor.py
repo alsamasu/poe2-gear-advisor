@@ -90,13 +90,15 @@ class Advisor:
         return model
 
     # --------------------------------------------------------------- evaluating
-    def evaluate(self, raw: str | None, now: float | None = None) -> PanelModel:
+    def evaluate(self, raw: str | None, now: float | None = None, zone: str | None = None) -> PanelModel:
         item = parse_item(raw, self.gd)
         if item is None:
             return PanelModel("no_item", "No item under the cursor")
-        return self.evaluate_item(item, now)
+        return self.evaluate_item(item, now, zone)
 
-    def evaluate_item(self, item: Item, now: float | None = None) -> PanelModel:
+    def evaluate_item(self, item: Item, now: float | None = None, zone: str | None = None) -> PanelModel:
+        """zone says where on screen the item sits (see layout.zone): an item in a worn
+        slot is recorded as worn; a recorded item found in the backpack is forgotten."""
         now = time.time() if now is None else now
         level = self.level
         if level is None:
@@ -118,6 +120,19 @@ class Advisor:
 
         # A paired slot the bracket lists only once is judged by its sibling's list.
         specs = {s: bracket.slots.get(s) or bracket.slots[slots[0]] for s in slots}
+        if zone in ("worn-left", "worn-right"):
+            # Paired slots sit left and right of the character: main hand and first ring left.
+            slot = slots[min(len(slots) - 1, 1 if zone == "worn-right" else 0)]
+            self.store.put(item, slot, now)
+            own = score(item, specs[slot], level, self.gd, self.cfg)
+            return PanelModel("worn", f"Wearing: {label(slot)}", tag, rows=self._rows(own, None),
+                              extra=["Noted as what you wear - other items are compared against it"])
+        if zone == "bag":
+            was = self.store.find(item)
+            if was is not None:
+                self.store.remove(was)
+                return PanelModel("unworn", f"This was your {label(was)} - no longer worn", tag,
+                                  extra=[f"Hold the key over what you wear as {label(was)} now"])
         compared = []
         for slot in slots:
             worn = self.store.get(slot)

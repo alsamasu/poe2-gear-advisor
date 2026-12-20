@@ -72,6 +72,25 @@ class EquippedStore:
         self._save()
         return slot
 
+    def put(self, item: Item, slot: str, now: float) -> None:
+        """Record the item as worn in exactly this slot. An item sits in one slot only,
+        so a copy of it recorded elsewhere is dropped."""
+        text = item.to_json()
+        for other in [s for s, v in self._slots.items() if v["item"] == text and s != slot]:
+            del self._slots[other]
+        self._slots[slot] = {"item": text, "time": now}
+        self._last = None
+        self._save()
+
+    def find(self, item: Item) -> str | None:
+        """The slot this exact item is recorded in, if any."""
+        text = item.to_json()
+        return next((s for s, v in self._slots.items() if v["item"] == text), None)
+
+    def remove(self, slot: str) -> None:
+        if self._slots.pop(slot, None) is not None:
+            self._save()
+
     def _save(self) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self._path.with_suffix(".part")

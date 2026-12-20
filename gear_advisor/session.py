@@ -145,9 +145,9 @@ class Session:
                               extra=["It appears at your first level-up, or pick one in the menu"])
         return PanelModel("no_build", f"No guide set for {who.name} ({who.cls})", extra=[hint])
 
-    def evaluate(self, raw: str | None, now: float | None = None) -> PanelModel:
+    def evaluate(self, raw: str | None, now: float | None = None, zone: str | None = None) -> PanelModel:
         advisor = self.advisor
-        return advisor.evaluate(raw, now) if advisor else self._missing()
+        return advisor.evaluate(raw, now, zone) if advisor else self._missing()
 
     def mark(self, raw: str | None, now: float | None = None) -> PanelModel:
         advisor = self.advisor
