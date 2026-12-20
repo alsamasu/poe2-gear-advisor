@@ -5,7 +5,7 @@ import threading
 import time
 import traceback
 
-from . import cli, config, gamedata
+from . import cli, config, gamedata, layout
 from .advisor import PanelModel
 from .character import LogTail
 from .session import Session
@@ -31,7 +31,9 @@ class App:
         self.menu = Menu(self.menu_action)
         self.tail = LogTail(log, None, self.session.others)
         self.input = Input(cfg, self.evaluate_down, self.evaluate_up, self.mark,
-                           self.clipboard_item, self.toggle_menu)
+                           self.clipboard_item, self.toggle_menu,
+                           copy_choice=self.session.copy_choice(cfg.evaluate_key),
+                           on_copy_choice=lambda i: self.session.set_copy_choice(cfg.evaluate_key, i))
         self._hide_timer = 0
         self._last_item: str | None = None
         self._busy = False
@@ -49,7 +51,10 @@ class App:
         if self._hide_timer:
             GLib.source_remove(self._hide_timer)
             self._hide_timer = 0
-        self.panel.show(model, *self.input.pointer())
+        x, y = self.input.pointer()
+        game = self.input.game_rect()
+        self.panel.show(model, x, y,
+                        lambda size: layout.panel_spot(x, y, game, size, self.cfg.panel_offset))
         if hide_after_ms:
             self._hide_timer = GLib.timeout_add(hide_after_ms, self._timed_hide)
 
@@ -75,12 +80,21 @@ class App:
 
     # ----------------------------------------------------------------- events
     def evaluate_down(self) -> None:
+        text = None
+
         def work():
+            nonlocal text
             text = self.input.copy_item()
             self._capture(text)
             self._last_item = text or self._last_item
-            return self.session.evaluate(text)
-        self._show(self._guarded(work))
+            where = layout.zone(*self.input.pointer(), self.input.game_rect())
+            return self.session.evaluate(text, zone=where)
+        model = self._guarded(work)
+        # A watched key such as Shift is pressed all the time; stay out of the way unless
+        # the game actually handed over an item.
+        if self.input.passive and model.state == "no_item":
+            return
+        self._show(model)
 
     def evaluate_up(self) -> None:
         self.panel.hide_panel()

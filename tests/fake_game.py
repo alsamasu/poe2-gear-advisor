@@ -21,10 +21,13 @@ def on_key(_w, event):
     name = Gdk.keyval_name(event.keyval)
     ctrl = bool(event.state & Gdk.ModifierType.CONTROL_MASK)
     alt = bool(event.state & Gdk.ModifierType.MOD1_MASK)
+    shift = bool(event.state & Gdk.ModifierType.SHIFT_MASK)
     with log_file.open("a") as f:
-        f.write(f"key {name} ctrl={int(ctrl)} alt={int(alt)}\n")
+        f.write(f"key {name} ctrl={int(ctrl)} alt={int(alt)} shift={int(shift)}\n")
+    # FAKE_GAME_COPY picks which keystroke this stand-in answers to.
+    wanted = (ctrl and not shift) if os.environ.get("FAKE_GAME_COPY") == "ctrl_noshift" else (ctrl and alt)
     # The item file can be emptied to imitate "nothing under the cursor".
-    if name in ("c", "C") and ctrl and alt and item_file.read_text().strip():
+    if name in ("c", "C") and wanted and item_file.read_text().strip():
         clipboard.set_text(item_file.read_text(), -1)
         clipboard.store()
     return True

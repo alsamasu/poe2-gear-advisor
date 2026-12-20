@@ -11,7 +11,7 @@ class ConfigTest(unittest.TestCase):
     def test_defaults(self):
         c = config.load(Path("/nonexistent.toml"))
         self.assertEqual((c.decay, c.sidegrade_pct, c.evaluate_key, c.mark_key),
-                         (0.75, 5, "grave", "Control+grave"))
+                         (0.75, 5, "Shift", "Control+grave"))
         self.assertEqual(c.trigger, "hold")
         self.assertIsNone(c.level)
         self.assertEqual(c.panel_offset, (24, 0))

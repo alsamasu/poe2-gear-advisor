@@ -2,7 +2,76 @@ import unittest
 
 from types import SimpleNamespace
 
-from gear_advisor.ui_input import Input, parse_key
+from gear_advisor.ui_input import CopyPlan, HoldWatch, Input, is_modifier, parse_key
+
+
+class ModifierTriggerTest(unittest.TestCase):
+    def test_bare_modifier_names(self):
+        self.assertTrue(is_modifier("Shift") and is_modifier(" alt ") and is_modifier("Control"))
+        self.assertFalse(is_modifier("grave") or is_modifier("Shift+grave"))
+
+
+class HoldWatchTest(unittest.TestCase):
+    """Decides when a held modifier means "show me", from a stream of keyboard samples."""
+
+    def run_samples(self, samples):
+        watch, events = HoldWatch(0.15), []
+        for t, held, busy in samples:
+            got = watch.sample(t, held, busy)
+            if got:
+                events.append((got, t))
+        return events
+
+    def test_a_steady_hold_fires_once_then_releases(self):
+        events = self.run_samples([(0.00, True, False), (0.05, True, False), (0.16, True, False),
+                                   (0.50, True, False), (0.60, False, False)])
+        self.assertEqual(events, [("down", 0.16), ("up", 0.60)])
+
+    def test_a_quick_tap_does_nothing(self):
+        self.assertEqual(self.run_samples([(0.00, True, False), (0.08, False, False)]), [])
+
+    def test_typing_a_capital_or_shift_clicking_does_nothing(self):
+        events = self.run_samples([(0.00, True, False), (0.05, True, True), (0.30, True, False),
+                                   (0.60, True, False), (0.70, False, False)])
+        self.assertEqual(events, [])
+
+    def test_already_busy_when_the_modifier_goes_down(self):
+        self.assertEqual(self.run_samples([(0.0, True, True), (0.3, True, False), (0.5, False, False)]), [])
+
+    def test_other_keys_after_it_fired_do_not_end_it(self):
+        events = self.run_samples([(0.0, True, False), (0.2, True, False), (0.3, True, True), (0.4, False, False)])
+        self.assertEqual(events, [("down", 0.2), ("up", 0.4)])
+
+
+class CopyPlanTest(unittest.TestCase):
+    """Finds out which copy keystroke the game answers to, one try per press."""
+
+    def test_rotates_until_one_works_then_keeps_it(self):
+        plan = CopyPlan(4)
+        self.assertEqual(plan.pick(), 0)
+        self.assertFalse(plan.result(0, got_item=False, learning=True))
+        self.assertEqual(plan.pick(), 1)
+        self.assertTrue(plan.result(1, got_item=True, learning=True))
+        self.assertEqual((plan.pick(), plan.locked), (1, 1))
+        self.assertFalse(plan.result(1, got_item=False, learning=True))
+        self.assertEqual(plan.pick(), 1)
+
+    def test_wraps_around(self):
+        plan = CopyPlan(2)
+        for _ in range(3):
+            plan.result(plan.pick(), False, True)
+        self.assertEqual(plan.pick(), 1)
+
+    def test_presses_made_without_the_trigger_held_teach_nothing(self):
+        plan = CopyPlan(4)
+        self.assertFalse(plan.result(0, got_item=True, learning=False))
+        self.assertIsNone(plan.locked)
+        plan.result(0, got_item=False, learning=False)
+        self.assertEqual(plan.pick(), 0)
+
+    def test_starts_from_a_remembered_choice(self):
+        self.assertEqual(CopyPlan(4, locked=2).pick(), 2)
+        self.assertEqual(CopyPlan(2, locked=7).pick(), 0)   # remembered from another setup
 
 
 class StaleGrabTest(unittest.TestCase):

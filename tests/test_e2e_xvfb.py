@@ -1,4 +1,5 @@
 """Whole-program test on a private X server: hotkey -> copy keystroke -> panel."""
+import json
 import os
 import shutil
 import subprocess
@@ -13,6 +14,10 @@ NEEDED = ("xvfb-run", "xdotool", "xprop")
 
 @unittest.skipUnless(all(shutil.which(t) for t in NEEDED), "needs xvfb-run, xdotool and xprop")
 class EndToEndTest(unittest.TestCase):
+    """The older setup: a dedicated key that is taken from the game."""
+    DRIVER = "e2e_driver.sh"
+    SETTINGS = 'evaluate_key = "grave"\ncopy_key = "Control+Alt+c"\n'
+
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
@@ -22,7 +27,7 @@ class EndToEndTest(unittest.TestCase):
         (work / "logs").mkdir()
         (work / "logs" / "Client.txt").write_text(
             "2026/12/20 04:00:46 1 ab [INFO Client 324] : mcrphase (Shadow) is now level 12\n")
-        (cfg / "config.toml").write_text(f'game_dir = "{work}"\nbuild = "5b9x6007"\n')
+        (cfg / "config.toml").write_text(f'game_dir = "{work}"\nbuild = "5b9x6007"\n' + cls.SETTINGS)
         env = dict(os.environ, XDG_CONFIG_HOME=str(work / "cfg"), XDG_DATA_HOME=str(work / "data"),
                    PYTHONPATH=str(ROOT))
         setup = ("import json,sys;from pathlib import Path;"
@@ -36,8 +41,10 @@ class EndToEndTest(unittest.TestCase):
         shutil.copy(FIX / "clip-synth" / "dagger_rare_plain.txt", work / "item.orig")
         env.pop("WAYLAND_DISPLAY", None)
         result = subprocess.run(
-            ["xvfb-run", "-a", "-s", "-screen 0 1920x1080x24", str(ROOT / "tests" / "e2e_driver.sh"),
+            ["xvfb-run", "-a", "-s", "-screen 0 1920x1080x24", str(ROOT / "tests" / cls.DRIVER),
              str(ROOT), str(work)], env=env, capture_output=True, text=True, timeout=120)
+        cls.state = json.loads((work / "data" / "poe2-gear-advisor" / "state.json").read_text()) \
+            if (work / "data" / "poe2-gear-advisor" / "state.json").exists() else {}
         cls.out = dict(line.split(" ", 1) for line in result.stdout.splitlines() if " " in line)
         cls.app_log = (work / "app.log").read_text() if (work / "app.log").exists() else ""
         cls.detail = f"\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}\napp log:\n{cls.app_log}"
@@ -102,6 +109,52 @@ class EndToEndTest(unittest.TestCase):
 
     def test_announces_the_character_it_follows(self):
         self.assertIn("mcrphase - Shadow 12 - ZIGGYD", self.app_log, self.detail)
+
+    def test_clean_exit_and_no_tracebacks(self):
+        self.check("app_exit", "clean")
+        self.check("tracebacks", "0")
+
+
+@unittest.skipUnless(all(shutil.which(t) for t in NEEDED), "needs xvfb-run, xdotool and xprop")
+class ShiftTriggerTest(unittest.TestCase):
+    """The default setup: holding Shift (the game's compare key) shows the panel."""
+    DRIVER = "e2e_shift_driver.sh"
+    SETTINGS = ""
+    setUpClass = EndToEndTest.__dict__["setUpClass"]
+    tearDownClass = EndToEndTest.__dict__["tearDownClass"]
+    check = EndToEndTest.check
+
+    def test_a_tap_or_typing_with_shift_sends_nothing(self):
+        self.check("tap_chords", "0")
+        self.check("typing_chords", "0")
+
+    def test_shift_still_reaches_the_game(self):
+        self.check("game_saw_shift", "yes")
+
+    def test_learns_which_copy_keystroke_the_game_answers(self):
+        self.check("press1_panel", "no")       # first way tried: the stand-in refuses it
+        self.check("press1_chords", "1")
+        self.check("press2_panel", "yes")      # second way works
+        self.check("press2_chords", "1")
+        self.check("press3_panel", "yes")      # and is kept
+        self.check("press3_chords", "1")
+        self.assertEqual(self.state.get("copy_choice"), {"Shift": 1}, self.detail)
+
+    def test_shift_is_still_down_for_the_game_after_the_copy(self):
+        self.check("shift_after_copy", "1")
+
+    def test_release_hides_the_panel(self):
+        self.check("released_panel", "no")
+
+    def test_nothing_hovered_shows_nothing(self):
+        self.check("empty_panel", "no")
+
+    def test_worn_slot_is_recorded_by_cursor_position(self):
+        self.check("worn_slots", "Offhand")
+        self.check("worn_then_left", "Offhand,Weapon")
+
+    def test_not_focused_means_no_keystroke(self):
+        self.check("unfocused_chords", "0")
 
     def test_clean_exit_and_no_tracebacks(self):
         self.check("app_exit", "clean")

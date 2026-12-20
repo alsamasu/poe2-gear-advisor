@@ -12,7 +12,7 @@ GAME_DIR = Path("/mnt/SolidBank/Games/Steam/steamapps/common/Path of Exile 2")
 class Config:
     decay: float = 0.75
     sidegrade_pct: float = 5
-    evaluate_key: str = "grave"
+    evaluate_key: str = "Shift"       # the game's own compare key; watched, not taken
     mark_key: str = "Control+grave"
     menu_key: str = "Shift+grave"
     panel_offset: tuple[int, int] = (24, 0)
@@ -21,7 +21,7 @@ class Config:
     bracket: str | None = None
     build: str | None = None
     trigger: str = "hold"
-    copy_key: str = "Control+Alt+c"   # the game's detailed item copy
+    copy_key: str = "auto"            # "auto" finds the keystroke the game answers to
     game_dir: Path = GAME_DIR
 
 

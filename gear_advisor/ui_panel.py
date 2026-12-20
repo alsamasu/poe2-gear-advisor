@@ -65,15 +65,16 @@ class Panel(Gtk.Window):
             panel_draw.render(cr, self._model, self._scale)
         return False
 
-    def show(self, model: PanelModel, x: int, y: int) -> None:
-        """Show the model beside the cursor position (x, y)."""
+    def show(self, model: PanelModel, x: int, y: int, spot=None) -> None:
+        """Show the model beside the cursor position (x, y), or where spot(size) says."""
         gdk_display = Gdk.Display.get_default()
         monitor = gdk_display.get_monitor_at_point(x, y)
         geo = monitor.get_geometry()
         self._model = model
         self._scale = max(1.0, geo.height / 1080)
         width, height = panel_draw.measure(model, self._scale)
-        self._target = place((x, y), (width, height), (geo.x, geo.y, geo.width, geo.height), self._offset)
+        self._target = (spot((width, height)) if spot else
+                        place((x, y), (width, height), (geo.x, geo.y, geo.width, geo.height), self._offset))
         if not self._typed:
             self.realize()
             _set_osd_type(self.get_window().get_xid())

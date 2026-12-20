@@ -61,7 +61,7 @@ class Session:
         self.builds_dir, self.data_dir, self.log = builds_dir, data_dir, log
         self.menu_key = menu_key
         self._state_path = data_dir / "state.json"
-        self._state = {"pinned": None, "builds": {}, "brackets": {}}
+        self._state = {"pinned": None, "builds": {}, "brackets": {}, "copy_choice": {}}
         if self._state_path.is_file():
             self._state.update(json.loads(self._state_path.read_text()))
         found = roster(log)
@@ -76,6 +76,14 @@ class Session:
         tmp = self._state_path.with_suffix(".part")
         tmp.write_text(json.dumps(self._state, indent=1))
         tmp.replace(self._state_path)
+
+    def copy_choice(self, trigger: str) -> int | None:
+        """The copy keystroke that was found to work with this trigger key."""
+        return self._state["copy_choice"].get(trigger)
+
+    def set_copy_choice(self, trigger: str, index: int) -> None:
+        self._state["copy_choice"][trigger] = index
+        self._save()
 
     @property
     def character(self) -> Character | None:

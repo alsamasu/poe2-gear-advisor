@@ -27,9 +27,19 @@ It works out by itself:
 
 | Key | Does |
 |-----|------|
-| hold `` ` `` over an item | shows the verdict; release to hide |
-| `Ctrl` + `` ` `` over an item you are wearing | records it as worn |
+| hold `Shift` over an item | shows the verdict beside the game's own comparison; release to hide |
+| hold `Shift` over an item you are wearing | notes it as worn, in the slot it sits in |
 | `Shift` + `` ` `` | opens or closes the menu |
+| `Ctrl` + `` ` `` over an item | records it as worn by hand (rarely needed) |
+
+Shift is the game's own compare key. The tool only watches it; the game still receives it.
+Shift has to be held alone for a moment, so typing capitals or shift-clicking does nothing.
+Each hold sends the game one copy keystroke and reads the clipboard once. Nothing is read
+from the screen.
+
+Worn gear is learned from where the cursor is: an item in the upper part of the inventory
+panel is something you wear. A worn item later seen in the backpack is forgotten again, and
+the panel asks you to hold Shift over its replacement.
 
 The keys only act while the game window has focus. The menu is clicked with the mouse
 and does not take the keyboard away from the game. In it you can:
@@ -54,10 +64,11 @@ for checking things offline; nothing in normal play needs it.
 
 `~/.config/poe2-gear-advisor/config.toml`, all optional:
 
-    evaluate_key = "grave"
+    evaluate_key = "Shift"       # a modifier is watched; any other key is taken from the game
     mark_key = "Control+grave"
     menu_key = "Shift+grave"
-    copy_key = "Control+Alt+c"   # the game's detailed item copy; "Control+c" for the plain one
+    copy_key = "auto"            # tries the known copy keystrokes, one per press, and keeps
+                                 # the first that returns an item
     trigger = "hold"             # or "clipboard": nothing is sent to the game; press the
                                  # game's own copy key and the panel shows for a few seconds
     decay = 0.75                 # each guide rank is worth this much of the one above
@@ -95,10 +106,10 @@ game window; it is skipped when `xvfb-run`, `xdotool` or `xprop` is missing.
 
 ## Known limits
 
-- The item reader was written against the copy format of earlier game versions; the
-  samples in `tests/fixtures/clip-synth/` are hand-made. Real captures belong in
-  `tests/fixtures/clip/`.
-- The panel sits beside the cursor, not docked to the game's tooltip frame.
+- The item reader is tested against real copy text from another tool's test data
+  (`tests/fixtures/clip/`), not yet against captures from this game version.
+- The inventory areas and the room left for the game's tooltips are proportions of the
+  window (`gear_advisor/layout.py`), not measured from this game version.
 - Restoring the clipboard works for plain text. An image, copied files or formatted text
   on the clipboard come back as plain text or not at all.
 - The keys do nothing while another modifier (Alt, Shift) is held.
