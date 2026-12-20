@@ -1,0 +1,161 @@
+"""Command line: import a guide, refresh game data, inspect state, replay a copied item."""
+import shutil
+import sys
+import time
+from pathlib import Path
+
+from . import config, gamedata, guide_maxroll, rules
+from .advisor import Advisor, PanelModel, label
+from .build import Build
+from .character import latest
+
+USAGE = """usage: gear-advisor <command>
+  import <maxroll-url>   import a build guide's stat priorities
+  update-data            download the current game data snapshot
+  status                 show character, bracket and recorded gear
+  eval <file|->          judge an item from its copied text
+  mark <file|->          record an item's copied text as equipped
+  run                    start the in-game panel"""
+
+PROJECT_BUILDS = Path(__file__).resolve().parent.parent / "builds"
+
+
+class Setup(Exception):
+    """Something the player has to do first."""
+
+
+def builds_dir() -> Path:
+    return config.config_dir() / "builds"
+
+
+def gamedata_dir() -> Path:
+    return config.data_dir() / "gamedata"
+
+
+def log_path(cfg: config.Config) -> Path:
+    return cfg.game_dir / "logs" / "Client.txt"
+
+
+def load_advisor(cfg: config.Config) -> Advisor:
+    build_file = builds_dir() / f"{cfg.build}.build.json" if cfg.build else None
+    if build_file is None or not build_file.is_file():
+        raise Setup("No build guide imported. Run: gear-advisor import <url>")
+    if not all((gamedata_dir() / name).is_file() for name in gamedata.FILES[:2]):
+        raise Setup("No game data. Run: gear-advisor update-data")
+    build = Build.from_json(build_file.read_text())
+    ruleset = rules.load(builds_dir() / f"{cfg.build}.rules.toml")
+    return Advisor(cfg, gamedata.GameData.load(gamedata_dir()), build, ruleset,
+                   config.data_dir(), latest(log_path(cfg)))
+
+
+def render(model: PanelModel) -> str:
+    lines = [model.headline + (f"   [{model.bracket}]" if model.bracket else "")]
+    for row in model.rows:
+        place = f"{row.position:>2}" if row.position else "  "
+        versus = f"  vs {row.old:>8} {row.arrow}" if row.old or row.arrow else ""
+        lines.append(f"{place}  {row.label:<44} {row.new:>8}{versus}")
+    if model.alt:
+        lines.append(model.alt)
+    lines += model.extra
+    lines += [f"Base   {text}" for text in model.base]
+    lines += [f"Craft  {text}" for text in model.craft]
+    if model.note:
+        lines += [f"Note   {text}" for text in model.note.splitlines()]
+    return "\n".join(lines)
+
+
+def _set_build(build_id: str) -> None:
+    path = config.config_dir() / "config.toml"
+    cfg = config.load(path)
+    if cfg.build:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    existing = path.read_text() if path.is_file() else ""
+    if existing and not existing.endswith("\n"):
+        existing += "\n"
+    path.write_text(existing + f'build = "{build_id}"\n')
+
+
+def cmd_import(url: str, fetch) -> int:
+    kwargs = {"fetch": fetch} if fetch else {}
+    try:
+        build, changed = guide_maxroll.import_url(url, builds_dir(), **kwargs)
+    except ValueError as exc:
+        print(f"Import failed: {exc}", file=sys.stderr)
+        return 2
+    shipped = PROJECT_BUILDS / f"{build.id}.rules.toml"
+    mine = builds_dir() / f"{build.id}.rules.toml"
+    if shipped.is_file() and not mine.exists():
+        shutil.copyfile(shipped, mine)
+    _set_build(build.id)
+    print(f"Imported {build.name} ({build.id}), guide dated {build.date}")
+    if changed:
+        print("The guide has changed since the last import.")
+    for b in build.brackets:
+        when = f"from level {b.min_level}" if b.min_level is not None else "manual only"
+        print(f"  {b.profile}: {b.name}  {when}")
+    print(f"Crafting rules: {mine}" if mine.exists() else "No crafting rules file for this guide.")
+    return 0
+
+
+def cmd_status(cfg: config.Config) -> int:
+    adv = load_advisor(cfg)
+    who = adv.character
+    print(f"Character: {who.name} ({who.cls}) level {who.level}" if who
+          else f"Character: unknown (config level: {cfg.level})")
+    print(f"Build: {adv.build.name}, guide dated {adv.build.date}")
+    bracket = adv.bracket()
+    print(f"Bracket: {bracket.name if bracket else 'none for this level'}")
+    stamp = (gamedata_dir() / gamedata.FILES[0]).stat().st_mtime
+    print(f"Game data: downloaded {time.strftime('%Y-%m-%d', time.localtime(stamp))}")
+    if bracket:
+        worn = adv.store.all()
+        now = time.time()
+        for slot in bracket.slots:
+            if slot in worn:
+                item, when = worn[slot]
+                print(f"  {label(slot)}: {item.name} ({item.base_name}), recorded {int((now - when) // 3600)}h ago")
+            else:
+                print(f"  {label(slot)}: nothing recorded")
+    return 0
+
+
+def _read(source: str) -> str:
+    return sys.stdin.read() if source == "-" else Path(source).read_text()
+
+
+def main(argv: list[str] | None = None, fetch=None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if not argv or argv[0] in ("-h", "--help"):
+        print(USAGE, file=sys.stderr)
+        return 2
+    command, args = argv[0], argv[1:]
+    try:
+        cfg = config.load()
+        if command == "import" and len(args) == 1:
+            return cmd_import(args[0], fetch)
+        if command == "update-data" and not args:
+            kwargs = {"fetch": fetch} if fetch else {}
+            gamedata.update_data(gamedata_dir(), **kwargs)
+            print(f"Game data saved to {gamedata_dir()}")
+            return 0
+        if command == "status" and not args:
+            return cmd_status(cfg)
+        if command in ("eval", "mark") and len(args) == 1:
+            adv = load_advisor(cfg)
+            text = _read(args[0])
+            model = adv.evaluate(text) if command == "eval" else adv.mark_equipped(text)
+            print(render(model))
+            return 0
+        if command == "run" and not args:
+            load_advisor(cfg)   # fail early, with the setup hint, before opening any window
+            from . import app
+            return app.main(cfg)
+    except Setup as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    except (OSError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    print(USAGE, file=sys.stderr)
+    return 2
