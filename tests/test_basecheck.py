@@ -11,7 +11,8 @@ WSPEC, RSPEC = L10.slots["Weapon"], L10.slots["Ring"]
 class BaseCheckTest(unittest.TestCase):
     def test_hovered_base_beats_equipped(self):
         lines = basecheck.lines(item("Simple Dagger"), item("Crone Knife"), WSPEC, 12, GD)
-        self.assertEqual(lines[0], "Simple Dagger (10) beats your Crone Knife (5)")
+        # The hovered item already is the best base for this level; no second line needed.
+        self.assertEqual(lines, ["Simple Dagger (10) beats your Crone Knife (5)"])
 
     def test_equipped_behind_best_available(self):
         lines = basecheck.lines(item("Glass Shank"), item("Crone Knife"), WSPEC, 12, GD)

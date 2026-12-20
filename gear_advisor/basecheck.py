@@ -25,7 +25,7 @@ def lines(hovered: Item, equipped: Item | None, spec: SlotSpec, level: int, gd: 
                    f"{equipped.base.name} ({equipped.base.drop_level})")
     if equipped is not None and equipped.base is not None:
         best = gd.best_base(equipped.base, level)
-        if gd.base_power(best) > gd.base_power(equipped.base):
+        if gd.base_power(best) > gd.base_power(equipped.base) and best.id != hovered.base.id:
             line = (f"You are on {equipped.base.name} ({equipped.base.drop_level}). "
                     f"{best.name} drops from level {best.drop_level}")
             line += f"; the guide uses {example.name}." if example else "."
