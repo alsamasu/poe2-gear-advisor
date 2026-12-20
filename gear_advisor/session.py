@@ -1,0 +1,232 @@
+"""Who is being played, which guide applies, and the menu that changes either.
+
+Everything here is decided from the game log and remembered choices, so nothing has to be
+typed to switch character or guide."""
+import dataclasses
+import json
+import shutil
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from . import guide_maxroll, rules
+from .advisor import Advisor, PanelModel, label
+from .build import Build
+from .character import Character, roster
+from .config import Config
+from .gamedata import GameData
+
+PROJECT_BUILDS = Path(__file__).resolve().parent.parent / "builds"
+
+# The log names an ascended character by its ascendancy.
+_ASCENDANCIES = {
+    "Titan": "Warrior", "Warbringer": "Warrior", "Smith of Kitava": "Warrior",
+    "Stormweaver": "Sorceress", "Chronomancer": "Sorceress", "Disciple of Varashta": "Sorceress",
+    "Deadeye": "Ranger", "Pathfinder": "Ranger",
+    "Witchhunter": "Mercenary", "Gemling Legionnaire": "Mercenary", "Tactician": "Mercenary",
+    "Invoker": "Monk", "Acolyte of Chayula": "Monk",
+    "Infernalist": "Witch", "Blood Mage": "Witch", "Lich": "Witch",
+    "Amazon": "Huntress", "Ritualist": "Huntress",
+    "Shaman": "Druid", "Oracle": "Druid",
+}
+
+
+def base_class(cls: str) -> str:
+    return _ASCENDANCIES.get(cls, cls)
+
+
+@dataclass
+class MenuRow:
+    text: str
+    action: tuple | None = None   # None: information only
+    selected: bool = False
+
+
+@dataclass
+class MenuSection:
+    heading: str
+    rows: list[MenuRow] = field(default_factory=list)
+
+
+@dataclass
+class MenuModel:
+    title: str
+    sections: list[MenuSection] = field(default_factory=list)
+
+
+class Session:
+    def __init__(self, cfg: Config, gd: GameData, builds_dir: Path, data_dir: Path, log: Path,
+                 menu_key: str = ""):
+        self.cfg, self.gd = cfg, gd
+        self.builds_dir, self.data_dir, self.log = builds_dir, data_dir, log
+        self.menu_key = menu_key
+        self._state_path = data_dir / "state.json"
+        self._state = {"pinned": None, "builds": {}, "brackets": {}}
+        if self._state_path.is_file():
+            self._state.update(json.loads(self._state_path.read_text()))
+        found = roster(log)
+        self.own: list[Character] = found.own
+        self.others: set[str] = found.others
+        self._builds: dict[str, Build] | None = None
+        self._advisor: tuple[tuple, Advisor] | None = None
+
+    # ------------------------------------------------------------------ state
+    def _save(self) -> None:
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        tmp = self._state_path.with_suffix(".part")
+        tmp.write_text(json.dumps(self._state, indent=1))
+        tmp.replace(self._state_path)
+
+    @property
+    def character(self) -> Character | None:
+        pinned = self._state["pinned"]
+        if pinned:
+            chosen = next((c for c in self.own if c.name == pinned), None)
+            if chosen:
+                return chosen
+        return self.own[0] if self.own else None
+
+    def builds(self) -> dict[str, Build]:
+        if self._builds is None:
+            self._builds = {}
+            for path in sorted(self.builds_dir.glob("*.build.json")):
+                build = Build.from_json(path.read_text())
+                self._builds[build.id] = build
+        return self._builds
+
+    @property
+    def build(self) -> Build | None:
+        """The guide chosen for this character, else the only imported one for its class."""
+        who, builds = self.character, self.builds()
+        if who is None:
+            return builds.get(self.cfg.build) if self.cfg.build else None
+        chosen = builds.get(self._state["builds"].get(who.name))
+        if chosen:
+            return chosen
+        matching = [b for b in builds.values() if b.cls and b.cls == base_class(who.cls)]
+        return matching[0] if len(matching) == 1 else None
+
+    @property
+    def advisor(self) -> Advisor | None:
+        who, build = self.character, self.build
+        if build is None:
+            return None
+        pin = self._state["brackets"].get(who.name) if who else self.cfg.bracket
+        key = (who, build.id, pin)
+        if self._advisor is None or self._advisor[0] != key:
+            cfg = dataclasses.replace(self.cfg, bracket=pin)
+            ruleset = rules.load(self.builds_dir / f"{build.id}.rules.toml")
+            self._advisor = (key, Advisor(cfg, self.gd, build, ruleset, self.data_dir, who))
+        return self._advisor[1]
+
+    # ----------------------------------------------------------------- events
+    def levelled(self, who: Character) -> str | None:
+        """Record a level-up from the log. Returns a line to show when the character
+        being followed changed."""
+        before = self.character
+        self.own = [who] + [c for c in self.own if c.name != who.name]
+        after = self.character
+        if before is None or after.name != before.name:
+            return self.describe()
+        return None
+
+    def describe(self) -> str:
+        who, build = self.character, self.build
+        if who is None:
+            return "No character seen in the game log yet"
+        guide = build.name if build else "no guide set"
+        return f"{who.name} - {who.cls} {who.level} - {guide}"
+
+    def _missing(self) -> PanelModel:
+        who = self.character
+        hint = f"Open the menu ({self.menu_key}) to pick or add one" if self.menu_key else "Open the menu to pick or add one"
+        if who is None:
+            return PanelModel("no_level", "No character seen in the game log yet",
+                              extra=["It appears at your first level-up, or pick one in the menu"])
+        return PanelModel("no_build", f"No guide set for {who.name} ({who.cls})", extra=[hint])
+
+    def evaluate(self, raw: str | None, now: float | None = None) -> PanelModel:
+        advisor = self.advisor
+        return advisor.evaluate(raw, now) if advisor else self._missing()
+
+    def mark(self, raw: str | None, now: float | None = None) -> PanelModel:
+        advisor = self.advisor
+        return advisor.mark_equipped(raw, now) if advisor else self._missing()
+
+    # ------------------------------------------------------------------- menu
+    def menu(self) -> MenuModel:
+        who, build = self.character, self.build
+        pinned = self._state["pinned"]
+        model = MenuModel("Gear Advisor")
+        chars = MenuSection("Character")
+        chars.rows.append(MenuRow("Automatic - whoever levelled last", ("character", None), not pinned))
+        for c in self.own:
+            chars.rows.append(MenuRow(f"{c.name} - {c.cls} {c.level}", ("character", c.name), pinned == c.name))
+        model.sections.append(chars)
+
+        guides = MenuSection(f"Guide for {who.name}" if who else "Guide")
+        for b in self.builds().values():
+            guides.rows.append(MenuRow(b.name, ("build", b.id), build is not None and b.id == build.id))
+        guides.rows.append(MenuRow("Add the guide whose link you copied", ("import",)))
+        model.sections.append(guides)
+
+        advisor = self.advisor
+        if advisor and who:
+            pin = self._state["brackets"].get(who.name)
+            current = advisor.bracket()
+            auto = "Automatic - by level" + (f" (now {current.name})" if current and not pin else "")
+            section = MenuSection("Level bracket", [MenuRow(auto, ("bracket", None), not pin)])
+            for b in build.brackets:
+                section.rows.append(MenuRow(f"{b.profile}: {b.name}", ("bracket", b.name), pin == b.name))
+            model.sections.append(section)
+            worn = advisor.store.all()
+            gear = MenuSection("Worn gear on record")
+            now = time.time()
+            for slot in (current.slots if current else {}):
+                if slot in worn:
+                    item, when = worn[slot]
+                    hours = int((now - when) // 3600)
+                    gear.rows.append(MenuRow(f"{label(slot)}: {item.name} ({item.base_name}), {hours}h ago"))
+                else:
+                    gear.rows.append(MenuRow(f"{label(slot)}: not seen yet"))
+            model.sections.append(gear)
+        model.sections.append(MenuSection("", [MenuRow("Close", ("close",))]))
+        return model
+
+    def act(self, action: tuple) -> str | None:
+        kind = action[0]
+        who = self.character
+        if kind == "character":
+            self._state["pinned"] = action[1]
+        elif kind == "build" and who:
+            self._state["builds"][who.name] = action[1]
+        elif kind == "bracket" and who:
+            if action[1] is None:
+                self._state["brackets"].pop(who.name, None)
+            else:
+                self._state["brackets"][who.name] = action[1]
+        else:
+            return None
+        self._save()
+        return self.describe()
+
+    def add_guide(self, url: str | None, fetch=None) -> str:
+        """Import the guide at a copied link and use it for the current character."""
+        url = (url or "").strip()
+        if not url.startswith("https://maxroll.gg/"):
+            return "That is not a Maxroll guide link"
+        kwargs = {"fetch": fetch} if fetch else {}
+        try:
+            build, _changed = guide_maxroll.import_url(url, self.builds_dir, **kwargs)
+        except (OSError, ValueError, KeyError) as exc:
+            return f"Could not import the guide: {exc}"
+        shipped = PROJECT_BUILDS / f"{build.id}.rules.toml"
+        mine = self.builds_dir / f"{build.id}.rules.toml"
+        if shipped.is_file() and not mine.exists():
+            shutil.copyfile(shipped, mine)
+        self._builds = None
+        who = self.character
+        if who:
+            self._state["builds"][who.name] = build.id
+            self._save()
+        return f"Added {build.name}"

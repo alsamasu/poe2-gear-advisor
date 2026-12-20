@@ -179,7 +179,6 @@ def main(argv: list[str] | None = None, fetch=None) -> int:
             print(render(model))
             return 0
         if command == "run" and not args:
-            load_advisor(cfg)   # fail early, with the setup hint, before opening any window
             from . import app
             return app.main(cfg)
     except Setup as exc:

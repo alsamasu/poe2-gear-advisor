@@ -1,5 +1,4 @@
 """Who is being played and at what level, read from the game's own log file."""
-import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -8,7 +7,8 @@ from pathlib import Path
 # from the start of the line keeps a chat message from imitating a level-up.
 _LEVEL = re.compile(r"\d{4}/\d\d/\d\d \d\d:\d\d:\d\d \d+ [0-9a-f]+ \[[A-Z]+ Client \d+\] : "
                     r"(?P<name>\S+) \((?P<cls>[^)]+)\) is now level (?P<level>\d+)\s*$")
-_CHUNK = 1 << 16
+_AREA = re.compile(r"\d{4}/\d\d/\d\d \d\d:\d\d:\d\d \d+ [0-9a-f]+ \[[A-Z]+ Client \d+\] : "
+                   r"(?P<name>\S+) has (?:joined|left) the area\.?\s*$")
 
 
 @dataclass(frozen=True)
@@ -23,53 +23,78 @@ def parse_line(line: str) -> Character | None:
     return Character(m["name"], m["cls"], int(m["level"])) if m else None
 
 
-def names(log: Path) -> list[str]:
-    """Every character with a level-up in the log, most recently seen first. The log also
-    records other players in the same area, so this is a list to choose from."""
-    seen: dict[str, int] = {}
+def parse_other(line: str) -> str | None:
+    """The name in a "has joined/left the area" line. The game writes these for other
+    players, never for the character being played."""
+    m = _AREA.match(line)
+    return m["name"] if m else None
+
+
+@dataclass
+class Roster:
+    own: list[Character]    # the player's characters, most recently levelled first
+    others: set[str]        # names seen joining or leaving an area
+
+
+def roster(log: Path) -> Roster:
+    """Sort every name in the log into the player's own characters and other players.
+    Level-ups are logged for everyone nearby, so a level-up alone does not say whose it is."""
+    last: dict[str, tuple[int, Character]] = {}
+    others: set[str] = set()
     try:
         with log.open("rb") as f:
             for number, raw in enumerate(f):
                 if b"is now level" in raw:
                     found = parse_line(raw.decode("utf-8", "replace"))
                     if found:
-                        seen[found.name] = number
+                        last[found.name] = (number, found)
+                elif b"the area" in raw:
+                    name = parse_other(raw.decode("utf-8", "replace"))
+                    if name:
+                        others.add(name)
     except OSError:
-        return []
-    return sorted(seen, key=seen.get, reverse=True)
+        return Roster([], set())
+    own = [c for _, c in sorted(last.values(), key=lambda pair: pair[0], reverse=True)
+           if c.name not in others]
+    return Roster(own, others)
+
+
+def names(log: Path) -> list[str]:
+    """The player's own characters, most recently levelled first."""
+    return [c.name for c in roster(log).own]
 
 
 def latest(log: Path, name: str | None = None) -> Character | None:
-    """Most recent level-up in the log (of the named character, if given), reading from
-    the end because the file is large."""
+    """The named character at its latest level, or the player's most recently levelled one."""
+    found = roster(log)
+    if name is not None:
+        everyone = found.own + _all_named(log, name)
+        return next((c for c in everyone if c.name == name), None)
+    return found.own[0] if found.own else None
+
+
+def _all_named(log: Path, name: str) -> list[Character]:
+    """Latest level-up of one name, even if it was sorted among the other players."""
+    hit = None
     try:
-        f = log.open("rb")
+        with log.open("rb") as f:
+            for raw in f:
+                if b"is now level" in raw:
+                    found = parse_line(raw.decode("utf-8", "replace"))
+                    if found and found.name == name:
+                        hit = found
     except OSError:
-        return None
-    with f:
-        pos = f.seek(0, os.SEEK_END)
-        tail = b""
-        while pos > 0:
-            step = min(_CHUNK, pos)
-            pos -= step
-            f.seek(pos)
-            data = f.read(step) + tail
-            lines = data.split(b"\n")
-            # The first piece may be the end of a line that starts in the next chunk back.
-            tail = lines[0] if pos > 0 else b""
-            for raw in reversed(lines[1:] if pos > 0 else lines):
-                found = parse_line(raw.decode("utf-8", "replace"))
-                if found and (name is None or found.name == name):
-                    return found
-    return None
+        return []
+    return [hit] if hit else []
 
 
 class LogTail:
     """Follows the log from its current end and reports new level-ups."""
 
-    def __init__(self, log: Path, name: str | None = None):
+    def __init__(self, log: Path, name: str | None = None, others: set[str] | None = None):
         self.log = log
-        self.name = name   # when set, other characters' level-ups are ignored
+        self.name = name   # when set, only this character's level-ups count
+        self.others = set(others or ())
         self._inode, self._offset = self._stat()
         self._pending = b""
 
@@ -96,7 +121,16 @@ class LogTail:
         *lines, self._pending = data.split(b"\n")
         found = None
         for raw in lines:
-            seen = parse_line(raw.decode("utf-8", "replace"))
-            if seen and (self.name is None or seen.name == self.name):
+            line = raw.decode("utf-8", "replace")
+            other = parse_other(line)
+            if other:
+                self.others.add(other)
+                if found and found.name == other:
+                    found = None
+                continue
+            seen = parse_line(line)
+            if not seen:
+                continue
+            if seen.name == self.name or (self.name is None and seen.name not in self.others):
                 found = seen
         return found

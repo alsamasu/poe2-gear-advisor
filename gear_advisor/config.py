@@ -14,6 +14,7 @@ class Config:
     sidegrade_pct: float = 5
     evaluate_key: str = "grave"
     mark_key: str = "Control+grave"
+    menu_key: str = "Shift+grave"
     panel_offset: tuple[int, int] = (24, 0)
     level: int | None = None
     character: str | None = None      # follow only this character's level-ups in the log

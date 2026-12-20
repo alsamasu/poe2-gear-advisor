@@ -98,7 +98,9 @@ def normalize(profile: dict, source_url: str) -> Build:
             group.append(Bracket(prof["name"], variant["name"], _min_level(variant), slots))
         _inherit(group)
         brackets.extend(group)
-    return Build(profile["id"], profile.get("name", ""), source_url, profile.get("date", ""), brackets)
+    # Maxroll names the class with an ascendancy number ("Shadow1").
+    cls = re.sub(r"\d+$", "", str(profile.get("class") or ""))
+    return Build(profile["id"], profile.get("name", ""), source_url, profile.get("date", ""), brackets, cls)
 
 
 def import_url(url: str, dest_dir: Path,

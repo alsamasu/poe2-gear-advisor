@@ -41,9 +41,11 @@ def parse_key(spec: str) -> tuple[list[str], str]:
 class Input:
     """Owns one X connection for grabs and synthetic keys, and the GTK clipboard."""
 
-    def __init__(self, cfg, on_evaluate_down, on_evaluate_up, on_mark, on_clipboard_item):
+    def __init__(self, cfg, on_evaluate_down, on_evaluate_up, on_mark, on_clipboard_item,
+                 on_menu=lambda: None):
         self.cfg = cfg
         self._on_down, self._on_up, self._on_mark = on_evaluate_down, on_evaluate_up, on_mark
+        self._on_menu = on_menu
         self._on_clipboard_item = on_clipboard_item
         self._any_window = os.environ.get("GEAR_ADVISOR_ANY_WINDOW") == "1"
         self._d = xdisplay.Display()
@@ -57,6 +59,8 @@ class Input:
         self._grabbed = False
         self._evaluate = self._resolve(cfg.evaluate_key)
         self._mark = self._resolve(cfg.mark_key)
+        self._menu = self._resolve(cfg.menu_key)
+        self._menu_held = False
         self._copy = self._resolve(cfg.copy_key)
         self._clipboard.connect("owner-change", self._owner_changed)
 
@@ -82,7 +86,7 @@ class Input:
         self._drain()
 
     def _wanted_grabs(self) -> list[tuple[int, int]]:
-        keys = [self._mark[:2]]
+        keys = [self._mark[:2], self._menu[:2]]
         if self.cfg.trigger == "hold":
             keys.append(self._evaluate[:2])
         return keys
@@ -144,6 +148,11 @@ class Input:
                 self._mark_held = True
                 self._on_mark()
                 GLib.timeout_add(_RELEASE_POLL_MS, self._watch_mark_release)
+        elif (event.detail, mask) == self._menu[:2]:
+            if not self._menu_held:
+                self._menu_held = True
+                self._on_menu()
+                GLib.timeout_add(_RELEASE_POLL_MS, self._watch_menu_release)
         elif (event.detail, mask) == self._evaluate[:2] and not self._held:
             self._held = True
             self._on_down()
@@ -163,6 +172,15 @@ class Input:
         self._held = False
         self._on_up()
         return False
+
+    def _watch_menu_release(self) -> bool:
+        if self._down(self._menu[0]):
+            return True
+        self._menu_held = False
+        return False
+
+    def clipboard_text(self) -> str | None:
+        return self._clipboard.wait_for_text()
 
     def _watch_mark_release(self) -> bool:
         if self._down(self._mark[0]):

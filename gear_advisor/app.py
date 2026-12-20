@@ -1,16 +1,19 @@
-"""The running program: hotkeys in, panel out."""
+"""The running program: hotkeys in, panel and menu out."""
 import signal
 import sys
+import threading
 import time
 import traceback
 
-from . import cli, config
+from . import cli, config, gamedata
 from .advisor import PanelModel
 from .character import LogTail
+from .session import Session
 from .ui_input import Input
-from .ui_panel import GLib, Gtk, Panel
+from .ui_panel import GLib, Gtk, Menu, Panel
 
 _MARK_SHOWN_MS = 2000
+_NOTICE_SHOWN_MS = 5000
 _CLIPBOARD_SHOWN_MS = 6000
 _LOG_POLL_S = 2
 
@@ -18,12 +21,20 @@ _LOG_POLL_S = 2
 class App:
     def __init__(self, cfg: config.Config):
         self.cfg = cfg
-        self.advisor = cli.load_advisor(cfg)
+        if not all((cli.gamedata_dir() / name).is_file() for name in gamedata.FILES):
+            print("poe2-gear-advisor: downloading game data", file=sys.stderr, flush=True)
+            gamedata.update_data(cli.gamedata_dir())
+        log = cli.log_path(cfg)
+        self.session = Session(cfg, gamedata.GameData.load(cli.gamedata_dir()), cli.builds_dir(),
+                               config.data_dir(), log, menu_key=cfg.menu_key)
         self.panel = Panel(cfg.panel_offset)
-        self.tail = LogTail(cli.log_path(cfg), cfg.character)
-        self.input = Input(cfg, self.evaluate_down, self.evaluate_up, self.mark, self.clipboard_item)
+        self.menu = Menu(self.menu_action)
+        self.tail = LogTail(log, None, self.session.others)
+        self.input = Input(cfg, self.evaluate_down, self.evaluate_up, self.mark,
+                           self.clipboard_item, self.toggle_menu)
         self._hide_timer = 0
         self._last_item: str | None = None
+        self._busy = False
 
     # ---------------------------------------------------------------- helpers
     def _capture(self, text: str | None) -> None:
@@ -56,13 +67,19 @@ class App:
             traceback.print_exc()
             return PanelModel("no_item", "Internal error - see the log")
 
+    def _announce(self, line: str) -> None:
+        print(f"poe2-gear-advisor: {line}", file=sys.stderr, flush=True)
+        if self.input.game_focused() and not self.menu.is_open:
+            self._show(PanelModel("saved", "Gear Advisor", extra=[line, f"Menu: {self.cfg.menu_key}"]),
+                       _NOTICE_SHOWN_MS)
+
     # ----------------------------------------------------------------- events
     def evaluate_down(self) -> None:
         def work():
             text = self.input.copy_item()
             self._capture(text)
             self._last_item = text or self._last_item
-            return self.advisor.evaluate(text)
+            return self.session.evaluate(text)
         self._show(self._guarded(work))
 
     def evaluate_up(self) -> None:
@@ -73,21 +90,65 @@ class App:
             # With the clipboard trigger nothing is sent to the game: mark the item last copied.
             text = self._last_item if self.cfg.trigger == "clipboard" else self.input.copy_item()
             self._capture(text if self.cfg.trigger != "clipboard" else None)
-            return self.advisor.mark_equipped(text)
+            return self.session.mark(text)
         self._show(self._guarded(work), _MARK_SHOWN_MS)
 
     def clipboard_item(self, text: str) -> None:
         self._capture(text)
         self._last_item = text
-        self._show(self._guarded(lambda: self.advisor.evaluate(text)), _CLIPBOARD_SHOWN_MS)
+        self._show(self._guarded(lambda: self.session.evaluate(text)), _CLIPBOARD_SHOWN_MS)
 
+    # ------------------------------------------------------------------- menu
+    def _open_menu(self, status: str = "") -> None:
+        self.panel.hide_panel()
+        self.menu.open(self.session.menu(), *self.input.pointer(), status=status)
+
+    def toggle_menu(self) -> None:
+        if self.menu.is_open:
+            self.menu.close_menu()
+        else:
+            self._open_menu(self.session.describe())
+
+    def menu_action(self, action: tuple) -> None:
+        if action == ("close",):
+            self.menu.close_menu()
+        elif action == ("import",):
+            if not self._busy:
+                self._busy = True
+                link = self.input.clipboard_text()
+                self._open_menu("Reading the guide...")
+                threading.Thread(target=self._import, args=(link,), daemon=True).start()
+        else:
+            status = self._guarded_text(lambda: self.session.act(action))
+            self._open_menu(status or "")
+
+    def _guarded_text(self, work) -> str:
+        try:
+            return work() or ""
+        except Exception:
+            traceback.print_exc()
+            return "Internal error - see the log"
+
+    def _import(self, link: str | None) -> None:
+        message = self._guarded_text(lambda: self.session.add_guide(link))
+        GLib.idle_add(self._import_done, message)
+
+    def _import_done(self, message: str) -> bool:
+        self._busy = False
+        if self.menu.is_open:
+            self._open_menu(message)
+        return False
+
+    # -------------------------------------------------------------------- log
     def poll_log(self) -> bool:
         try:
-            character = self.tail.poll()
+            who = self.tail.poll()
         except OSError:
-            character = None
-        if character and character != self.advisor.character:
-            self.advisor.set_character(character)
+            who = None
+        if who:
+            note = self.session.levelled(who)
+            if note:
+                self._announce(note)
         return True
 
     def run(self) -> int:
@@ -95,9 +156,7 @@ class App:
         GLib.timeout_add_seconds(_LOG_POLL_S, self.poll_log)
         for sig in (signal.SIGINT, signal.SIGTERM):
             GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, sig, self._quit)
-        who = self.advisor.character
-        print(f"poe2-gear-advisor running: {who.name} level {who.level}" if who
-              else "poe2-gear-advisor running: character unknown", file=sys.stderr, flush=True)
+        print(f"poe2-gear-advisor running: {self.session.describe()}", file=sys.stderr, flush=True)
         Gtk.main()
         return 0
 

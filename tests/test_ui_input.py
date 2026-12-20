@@ -10,7 +10,7 @@ class StaleGrabTest(unittest.TestCase):
         calls = []
         inp = Input.__new__(Input)
         inp._d = SimpleNamespace(ungrab_keyboard=lambda *_: None, flush=lambda: None)
-        inp._mark, inp._evaluate = (49, 4, []), (49, 0, [])
+        inp._mark, inp._evaluate, inp._menu = (49, 4, []), (49, 0, []), (49, 1, [])
         inp._copying = inp._held = inp._mark_held = False
         inp._on_mark = lambda: calls.append("mark")
         inp._on_down = lambda: calls.append("down")

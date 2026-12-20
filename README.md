@@ -8,39 +8,47 @@ It only uses what the game gives every player: the item text the game copies to 
 clipboard, and the game's own log file for your character's level. It does not read or
 change game memory or game files. One press of the key sends exactly one copy keystroke.
 
-## Setup
+## Running it
 
-Run these as the user who plays the game, from this directory.
-
-    python3 -m gear_advisor import https://maxroll.gg/poe2/build-guides/the-dagger-shadow-leveling-guide
-    python3 -m gear_advisor update-data
-    python3 -m gear_advisor status
-    python3 -m gear_advisor use <your character name>
     python3 -m gear_advisor run
 
-`import` reads the guide's planner data (ranked stats per slot and level bracket, example
-items, notes). `update-data` downloads the current base and mod tables. Neither is
-contacted while you play. `use` matters because the game log also records other
-characters levelling up (your own alts and players near you); without it the tool follows
-whoever levelled last. The panel shows the character and level it is using. Re-run `import` when the guide changes and `update-data` after a
-game patch.
+or enable the service under "Start with the desktop" and never type that again. It
+downloads the game data it needs on first start and sits idle until the game has focus.
+
+It works out by itself:
+
+- **Which character you are playing**, from the game log. The log also records other
+  players levelling up near you; anyone who ever "joined the area" is not you.
+- **Your level**, from the same log, and from it the guide's level bracket.
+- **Which guide applies**: the one you picked for that character, else the only imported
+  guide written for its class.
 
 ## In game
 
 | Key | Does |
 |-----|------|
 | hold `` ` `` over an item | shows the verdict; release to hide |
-| `Ctrl` + `` ` `` over an item you are wearing | records it as equipped |
+| `Ctrl` + `` ` `` over an item you are wearing | records it as worn |
+| `Shift` + `` ` `` | opens or closes the menu |
 
-The keys only act while the game window has focus.
+The keys only act while the game window has focus. The menu is clicked with the mouse
+and does not take the keyboard away from the game. In it you can:
 
-Record each worn item once. For rings and one-handed weapons, pressing `Ctrl` + `` ` ``
-again within two seconds moves the item to the second slot. After you equip an upgrade,
-record it again: the tool cannot see you change gear.
+- follow a character by hand instead of automatically,
+- pick the guide for the current character,
+- add a guide: copy a Maxroll guide link in your browser, then click
+  "Add the guide whose link you copied",
+- pin a level bracket (for example the endgame set),
+- see which worn items are on record.
+
+Every choice is remembered per character.
 
 The verdict compares both items without quality and runes, so a fresh drop is not judged
 against your worn item's sockets. The "as worn today" line gives the difference as they
 are right now.
+
+The command line (`import`, `update-data`, `status`, `use`, `eval`, `mark`) still exists
+for checking things offline; nothing in normal play needs it.
 
 ## Settings
 
@@ -48,15 +56,14 @@ are right now.
 
     evaluate_key = "grave"
     mark_key = "Control+grave"
+    menu_key = "Shift+grave"
     copy_key = "Control+Alt+c"   # the game's detailed item copy; "Control+c" for the plain one
     trigger = "hold"             # or "clipboard": nothing is sent to the game; press the
                                  # game's own copy key and the panel shows for a few seconds
     decay = 0.75                 # each guide rank is worth this much of the one above
     sidegrade_pct = 5
     panel_offset = [24, 0]
-    character = "mcrphase"       # written by the use command
-    level = 14                   # only used when the game log has no level-up for that character
-    bracket = "Set 1"            # pin a guide bracket instead of choosing by level
+    level = 14                   # command line only: used when the log has no level-up yet
 
 Crafting advice lives in `~/.config/poe2-gear-advisor/builds/<id>.rules.toml` and is plain
 text you can edit. It holds what the guide's prose says about orbs; the tool adds nothing

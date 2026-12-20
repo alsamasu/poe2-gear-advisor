@@ -2,9 +2,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from gear_advisor.character import Character, LogTail, latest, names, parse_line
+from gear_advisor.character import Character, LogTail, latest, names, parse_line, roster
 
 LVL = "2026/12/20 04:00:46 123456 abcd1234 [INFO Client 324] : {} ({}) is now level {}\n"
+JOIN = "2026/12/20 04:05:00 1 a [INFO Client 324] : {} has joined the area.\n"
+LEFT = "2026/12/20 04:06:00 1 a [INFO Client 324] : {} has left the area.\n"
 NOISE = '2026/12/20 04:10:27 1 a [DEBUG Client 324] Generating level 15 area "G1_town" with seed 1\n'
 
 
@@ -52,6 +54,40 @@ class CharacterTest(unittest.TestCase):
         self.log.write_text(LVL.format("mcrphase", "Shadow", 10) + LVL.format("friend", "Monk", 30)
                             + LVL.format("mcrphase", "Shadow", 11))
         self.assertEqual(names(self.log), ["mcrphase", "friend"])
+
+    def test_roster_separates_my_characters_from_other_players(self):
+        self.log.write_text(LVL.format("alt", "Mercenary", 23) + LVL.format("mcrphase", "Shadow", 10)
+                            + LVL.format("friend", "Monk", 30) + JOIN.format("friend")
+                            + LVL.format("stranger", "Witch", 4) + LEFT.format("stranger")
+                            + LVL.format("mcrphase", "Shadow", 11) + LVL.format("friend", "Monk", 31))
+        r = roster(self.log)
+        self.assertEqual(r.own, [Character("mcrphase", "Shadow", 11), Character("alt", "Mercenary", 23)])
+        self.assertEqual(r.others, {"friend", "stranger"})
+
+    def test_latest_skips_players_who_joined_my_area(self):
+        self.log.write_text(LVL.format("mcrphase", "Shadow", 10) + JOIN.format("friend")
+                            + LVL.format("friend", "Monk", 30))
+        self.assertEqual(latest(self.log), Character("mcrphase", "Shadow", 10))
+
+    def test_join_lines_in_chat_do_not_count(self):
+        self.log.write_text(LVL.format("mcrphase", "Shadow", 10)
+                            + "2026/12/20 04:05:00 1 a [INFO Client 324] #x: lol : mcrphase has joined the area.\n")
+        self.assertEqual(roster(self.log).others, set())
+
+    def test_tail_ignores_other_players_and_learns_new_ones(self):
+        self.log.write_text(JOIN.format("friend"))
+        tail = LogTail(self.log, others=roster(self.log).others)
+        with self.log.open("a") as f:
+            f.write(LVL.format("friend", "Monk", 31) + JOIN.format("newbie") + LVL.format("newbie", "Witch", 3))
+        self.assertIsNone(tail.poll())
+        with self.log.open("a") as f:
+            f.write(LVL.format("mcrphase", "Shadow", 12))
+        self.assertEqual(tail.poll(), Character("mcrphase", "Shadow", 12))
+
+    def test_names_lists_only_my_characters(self):
+        self.log.write_text(LVL.format("mcrphase", "Shadow", 10) + LVL.format("friend", "Monk", 30)
+                            + JOIN.format("friend") + LVL.format("alt", "Mercenary", 2))
+        self.assertEqual(names(self.log), ["alt", "mcrphase"])
 
     def test_latest_none(self):
         self.log.write_text(NOISE)

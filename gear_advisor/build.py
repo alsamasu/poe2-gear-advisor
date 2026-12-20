@@ -35,6 +35,7 @@ class Build:
     source_url: str
     date: str
     brackets: list[Bracket] = field(default_factory=list)
+    cls: str = ""   # the class the guide is written for, e.g. "Shadow"
 
     def bracket_for(self, level: int | None, pinned: str | None = None) -> Bracket | None:
         if pinned:
@@ -61,4 +62,4 @@ class Build:
                 example = ExampleItem(**s["example"]) if s["example"] else None
                 slots[slot] = SlotSpec(s["priorities"], example, s["notes"], s["inherited_from"])
             brackets.append(Bracket(b["profile"], b["name"], b["min_level"], slots))
-        return cls(raw["id"], raw["name"], raw["source_url"], raw["date"], brackets)
+        return cls(raw["id"], raw["name"], raw["source_url"], raw["date"], brackets, raw.get("cls", ""))

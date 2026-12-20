@@ -93,6 +93,16 @@ class EndToEndTest(unittest.TestCase):
     def test_a_long_press_of_the_mark_key_copies_once(self):
         self.check("long_mark_chords", "1")
 
+    def test_menu_opens_acts_on_a_click_and_closes(self):
+        self.check("menu_open", "yes")
+        self.check("menu_click_pinned", "mcrphase")
+        self.check("game_kept_focus", "fake game")
+        self.check("menu_closed", "no")
+        self.check("stayed_on_pinned", "0")
+
+    def test_announces_the_character_it_follows(self):
+        self.assertIn("mcrphase - Shadow 12 - ZIGGYD", self.app_log, self.detail)
+
     def test_clean_exit_and_no_tracebacks(self):
         self.check("app_exit", "clean")
         self.check("tracebacks", "0")

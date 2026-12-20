@@ -63,6 +63,32 @@ xdotool keydown ctrl; xdotool keydown grave; sleep 0.4; xdotool keydown grave; s
 xdotool keyup grave; xdotool keyup ctrl; sleep 0.4
 echo "long_mark_chords $(grep -c 'key c ctrl=1 alt=1' "$W/game.log")"
 
+# The menu key opens the menu; a click on a row acts on it; the key again closes it.
+menu_shown() { [ -n "$(xdotool search --onlyvisible --name '^poe2-gear-advisor-menu$' 2>/dev/null | head -1)" ] && echo yes || echo no; }
+xdotool keydown shift; xdotool key grave; xdotool keyup shift; sleep 0.7
+echo "menu_open $(menu_shown)"
+MENU=$(xdotool search --onlyvisible --name '^poe2-gear-advisor-menu$' | head -1)
+eval "$(xdotool getwindowgeometry --shell "$MENU")"
+ROW=$(XDG_DATA_HOME="$W/data" XDG_CONFIG_HOME="$W/cfg" python3 -c "
+import sys
+from pathlib import Path
+from gear_advisor import config, gamedata, menu_draw
+from gear_advisor.session import Session
+w = Path(sys.argv[1])
+s = Session(config.load(), gamedata.GameData.load(w / 'data/poe2-gear-advisor/gamedata'), w / 'cfg/poe2-gear-advisor/builds', w / 'data/poe2-gear-advisor', w / 'logs/Client.txt')
+x, y, ww, hh, _ = next(h for h in menu_draw.hits(s.menu(), 1.0, s.describe()) if h[4] == ('character', 'mcrphase'))
+print(x + ww // 2, y + hh // 2)" "$W")
+xdotool mousemove $((X + ${ROW% *})) $((Y + ${ROW#* })); sleep 0.2; xdotool click 1; sleep 0.5
+echo "menu_click_pinned $(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('pinned'))" "$W/data/poe2-gear-advisor/state.json" 2>/dev/null)"
+echo "game_kept_focus $(xdotool getwindowfocus getwindowname 2>/dev/null)"
+xdotool keydown shift; xdotool key grave; xdotool keyup shift; sleep 0.5
+echo "menu_closed $(menu_shown)"
+xdotool mousemove 300 300
+
+# Another of my characters levels up; the pin by hand keeps the first one.
+printf '2026/12/20 05:00:00 1 ab [INFO Client 324] : noodle (Monk) is now level 2\n' >> "$W/logs/Client.txt"; sleep 2.6
+echo "stayed_on_pinned $(grep -c 'noodle - Monk 2' "$W/app.log")"
+
 # Focus leaves the game: the hotkey is an ordinary key again.
 xprop -root -f _NET_ACTIVE_WINDOW 32x -set _NET_ACTIVE_WINDOW 0x0
 sleep 0.4; : > "$W/game.log"
