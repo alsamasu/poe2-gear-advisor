@@ -1,0 +1,249 @@
+"""Local snapshot of the game's item data: bases, mod tiers, and mod display text."""
+import json
+import re
+import urllib.request
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable
+
+SOURCE = "https://repoe-fork.github.io/poe2/"
+FILES = ("base_items.min.json", "mods.min.json", "item_classes.min.json")
+
+_NUM = r"\d+(?:\.\d+)?"
+_RANGE = re.compile(rf"\((-?{_NUM})-(-?{_NUM})\)")
+_NUMBER = re.compile(_NUM)
+_MARKUP = re.compile(r"\[(?:[^\]|]*\|)?([^\]]*)\]")
+_ATTR_TAG = re.compile(r"^(?:str|dex|int)(?:_(?:str|dex|int))*_(?:armour|shield)$")
+_ARMOUR_KEYS = ("armour", "evasion", "energy_shield")
+
+
+@dataclass(frozen=True)
+class Base:
+    id: str
+    name: str
+    item_class: str
+    drop_level: int
+    tags: tuple[str, ...]
+    properties: dict[str, float] = field(compare=False, default_factory=dict)
+    domain: str = "item"
+    implicits: tuple[str, ...] = ()
+    release_state: str = "released"
+
+
+@dataclass(frozen=True)
+class _Tier:
+    required_level: int
+    max: float
+    domain: str
+    spawn_weights: tuple[tuple[str, int], ...]
+
+
+@dataclass(frozen=True)
+class _Template:
+    pattern: re.Pattern
+    ids: tuple[str, ...]
+    scales: tuple[float, ...]
+    fixed: tuple[float, ...]   # values for stats the text carries no number for
+    mod: str
+
+
+def plain(text: str) -> str:
+    """Drop the game's [Tag|Shown] markup, keeping the shown word."""
+    return _MARKUP.sub(r"\1", text)
+
+
+def skeleton(text: str) -> str:
+    return _NUMBER.sub("#", _RANGE.sub("#", text))
+
+
+def _spawnable(weights: tuple[tuple[str, int], ...], tags: tuple[str, ...]) -> bool:
+    for tag, weight in weights:
+        if tag in tags:
+            return weight > 0
+    return False
+
+
+def _line_template(line: str, stats: list[dict], mod: str) -> _Template | None:
+    """Regex for one display line plus the stats its numbers stand for."""
+    has_range = bool(_RANGE.search(line))
+    token = re.compile(rf"\((-?{_NUM})-(-?{_NUM})\)" if has_range else _NUM)
+    parts, shown_max, pos = [], [], 0
+    for m in token.finditer(line):
+        parts.append(re.escape(line[pos:m.start()]))
+        parts.append(rf"(-?{_NUM})")
+        shown_max.append(float(m.group(2)) if has_range else float(m.group()))
+        pos = m.end()
+    parts.append(re.escape(line[pos:]))
+    if len(shown_max) > len(stats):
+        return None
+    scales = []
+    for shown, stat in zip(shown_max, stats):
+        scales.append(stat["max"] / shown if shown and stat["max"] else 1.0)
+    ids = tuple(s["id"] for s in stats)
+    fixed = tuple(float(s["min"]) for s in stats[len(shown_max):])
+    return _Template(re.compile("".join(parts)), ids, tuple(scales), fixed, mod)
+
+
+class GameData:
+    def __init__(self, bases: dict[str, Base], mods: dict[str, dict]):
+        self._bases = bases
+        self._by_name: dict[str, Base] = {}
+        for base in bases.values():
+            current = self._by_name.get(base.name)
+            if current is None or (not self._droppable(current) and self._droppable(base)):
+                self._by_name[base.name] = base
+        self._tiers: dict[str, list[_Tier]] = {}
+        self._templates: dict[str, list[_Template]] = {}
+        self._texts: dict[str, str] = {}
+        self._stats: set[str] = set()
+        self._index_mods(mods)
+
+    @classmethod
+    def load(cls, directory: Path) -> "GameData":
+        raw_bases = json.loads((directory / "base_items.min.json").read_text())
+        mods = json.loads((directory / "mods.min.json").read_text())
+        bases = {}
+        for key, b in raw_bases.items():
+            props = {}
+            for name, value in (b.get("properties") or {}).items():
+                if isinstance(value, dict):
+                    value = value.get("max")
+                if isinstance(value, (int, float)) and not isinstance(value, bool):
+                    props[name] = float(value)
+            bases[key] = Base(key, b.get("name", ""), b.get("item_class", ""), b.get("drop_level", 0),
+                              tuple(b.get("tags", [])), props, b.get("domain", "item"),
+                              tuple(b.get("implicits", [])), b.get("release_state", "released"))
+        return cls(bases, mods)
+
+    def _index_mods(self, mods: dict[str, dict]) -> None:
+        multi = []
+        for key, m in mods.items():
+            if m.get("domain") not in ("item", "flask"):
+                continue
+            stats = m.get("stats") or []
+            self._stats.update(s["id"] for s in stats)
+            if m.get("generation_type") in ("prefix", "suffix"):
+                weights = tuple((w["tag"], w["weight"]) for w in m.get("spawn_weights", []))
+                for s in stats:
+                    self._tiers.setdefault(s["id"], []).append(
+                        _Tier(m.get("required_level", 0), s["max"], m["domain"], weights))
+            text = m.get("text")
+            if not text or not stats:
+                continue
+            lines = plain(text).split("\n")
+            if len(lines) == 1:
+                self._add_template(lines[0], stats, key)
+            else:
+                multi.append((key, lines, stats))
+        # A line of a multi-line mod usually also exists as a mod of its own; whatever
+        # one line is left over takes the stats the others did not explain.
+        for key, lines, stats in multi:
+            remaining = list(stats)
+            unknown = []
+            for line in lines:
+                left = {s["id"] for s in remaining}
+                known = next((t for t in self._templates.get(skeleton(line), ())
+                              if left.issuperset(t.ids)), None)
+                if known:
+                    remaining = [s for s in remaining if s["id"] not in known.ids]
+                else:
+                    unknown.append(line)
+            if len(unknown) == 1 and remaining:
+                self._add_template(unknown[0], remaining, key)
+
+    def _add_template(self, line: str, stats: list[dict], mod: str) -> None:
+        template = _line_template(line, stats, mod)
+        if template is None:
+            return
+        bucket = self._templates.setdefault(skeleton(line), [])
+        if not any(t.pattern.pattern == template.pattern.pattern and t.ids == template.ids
+                   for t in bucket):
+            bucket.append(template)
+        for stat in stats:
+            self._texts.setdefault(stat["id"], skeleton(line).lstrip("+"))
+
+    @staticmethod
+    def _droppable(base: Base) -> bool:
+        return (base.release_state == "released" and "Unique" not in base.id
+                and "not_for_sale" not in base.tags and "runeforged" not in base.tags)
+
+    def base_by_id(self, base_id: str) -> Base | None:
+        return self._bases.get(base_id)
+
+    def base_by_name(self, name: str) -> Base | None:
+        return self._by_name.get(name)
+
+    def base_names(self) -> list[str]:
+        return list(self._by_name)
+
+    def family(self, base: Base) -> list[Base]:
+        """Bases a player could swap this one for: same class and, for armour, same attribute type."""
+        attrs = {t for t in base.tags if _ATTR_TAG.match(t)}
+        return [b for b in self._bases.values()
+                if b.item_class == base.item_class and self._droppable(b)
+                and {t for t in b.tags if _ATTR_TAG.match(t)} == attrs]
+
+    @staticmethod
+    def base_power(base: Base) -> float:
+        p = base.properties
+        if p.get("attack_time"):
+            return (p.get("physical_damage_min", 0) + p.get("physical_damage_max", 0)) / 2 * 1000 / p["attack_time"]
+        return sum(p.get(k, 0) for k in _ARMOUR_KEYS)
+
+    def best_base(self, base: Base, level: int) -> Base:
+        options = [b for b in self.family(base) if b.drop_level <= level and self.base_power(b) > 0]
+        if not options:
+            return base
+        return max(options, key=lambda b: (self.base_power(b), b.drop_level))
+
+    def top_roll(self, stat_id: str, base: Base, level: int) -> float | None:
+        rolls = [t.max for t in self._tiers.get(stat_id, ())
+                 if t.required_level <= level and t.domain == base.domain
+                 and _spawnable(t.spawn_weights, base.tags)]
+        return max(rolls) if rolls else None
+
+    def knows_stat(self, stat_id: str) -> bool:
+        return stat_id in self._stats
+
+    def stat_text(self, stat_id: str) -> str:
+        return self._texts.get(stat_id, stat_id)
+
+    def match_line(self, text: str, base: Base | None) -> list[tuple[str, float]] | None:
+        text = text.strip()
+        hits = []
+        for template in self._templates.get(skeleton(text), ()):
+            m = template.pattern.fullmatch(text)
+            if m:
+                hits.append((template, m))
+        if not hits:
+            return None
+        template, m = hits[0]
+        if base is not None:
+            for candidate in hits:
+                on_base = candidate[0].mod in base.implicits or any(
+                    self.top_roll(i, base, 100) is not None for i in candidate[0].ids)
+                if on_base:
+                    template, m = candidate
+                    break
+        values = [float(g) * scale for g, scale in zip(m.groups(), template.scales)]
+        values += list(template.fixed)
+        return [(i, round(v, 4)) for i, v in zip(template.ids, values)]
+
+
+def _http_get(url: str) -> bytes:
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=120) as resp:
+        return resp.read()
+
+
+def update_data(dest: Path, fetch: Callable[[str], bytes] = _http_get) -> None:
+    """Download a fresh snapshot. Nothing is written unless every file arrives."""
+    fetched = {name: fetch(SOURCE + name) for name in FILES}
+    for content in fetched.values():
+        json.loads(content)
+    dest.mkdir(parents=True, exist_ok=True)
+    for name, content in fetched.items():
+        tmp = dest / (name + ".part")
+        tmp.write_bytes(content)
+    for name in fetched:
+        (dest / (name + ".part")).replace(dest / name)
