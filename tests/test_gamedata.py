@@ -63,6 +63,11 @@ class GameDataTest(unittest.TestCase):
         self.assertIsNone(GD.top_roll(stat, ring, 20))
         self.assertEqual(GD.top_roll(stat, ring, 21), 590)
 
+    def test_first_roll_is_lowest_tier_that_can_spawn(self):
+        ring = GD.base_by_name("Iron Ring")
+        self.assertEqual(GD.first_roll("base_mana_leech_from_physical_attack_damage_permyriad", ring), 590)
+        self.assertIsNone(GD.first_roll("base_movement_velocity_+%", DAGGER))
+
     def test_match_line_local_vs_global(self):
         self.assertEqual(GD.match_line("64% increased Physical Damage", DAGGER),
                          [("local_physical_damage_+%", 64.0)])

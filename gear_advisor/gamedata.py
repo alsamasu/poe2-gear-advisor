@@ -202,6 +202,15 @@ class GameData:
                  and _spawnable(t.spawn_weights, base.tags)]
         return max(rolls) if rolls else None
 
+    def first_roll(self, stat_id: str, base: Base) -> float | None:
+        """Best roll of the earliest tier of a stat this base can ever get."""
+        tiers = [t for t in self._tiers.get(stat_id, ())
+                 if t.domain == base.domain and _spawnable(t.spawn_weights, base.tags)]
+        if not tiers:
+            return None
+        lowest = min(t.required_level for t in tiers)
+        return max(t.max for t in tiers if t.required_level == lowest)
+
     def knows_stat(self, stat_id: str) -> bool:
         return stat_id in self._stats
 
