@@ -19,6 +19,7 @@ class Config:
     bracket: str | None = None
     build: str | None = None
     trigger: str = "hold"
+    copy_key: str = "Control+Alt+c"   # the game's detailed item copy
     game_dir: Path = GAME_DIR
 
 

@@ -1,0 +1,14 @@
+[Unit]
+Description=Path of Exile 2 gear advisor panel
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+WorkingDirectory=/mnt/SolidBank/projects/poe2-gear-advisor
+Environment=GDK_BACKEND=x11
+ExecStart=/usr/bin/python3 -m gear_advisor run
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target

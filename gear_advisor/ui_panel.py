@@ -26,6 +26,7 @@ class Panel(Gtk.Window):
         self._scale = 1.0
         self._target = (0, 0)
         self._typed = False
+        self.set_title("poe2-gear-advisor")
         self.set_decorated(False)
         self.set_keep_above(True)
         self.set_skip_taskbar_hint(True)
