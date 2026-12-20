@@ -11,7 +11,8 @@ _TAG = re.compile(r"\s*\((implicit|rune|enchant|crafted|fractured|desecrated|aug
 _HEADER = re.compile(r'^\{\s*(?P<what>[A-Za-z ]*?)Modifier(?:\s+"(?P<name>[^"]*)")?'
                      r"(?:\s+\(Tier:\s*(?P<tier>\d+)\))?.*\}\s*$")
 _PROPERTY = re.compile(r"^(?P<key>[A-Za-z ]+):\s*(?P<value>.*)$")
-_PAIR = re.compile(rf"({_NUM})-({_NUM})")
+_TAGGED_PAIR = re.compile(rf"({_NUM})-({_NUM})(?:\s*\(([a-z]+)\))?")
+_ELEMENTS = ("fire", "cold", "lightning", "chaos")
 _DAMAGE = {"Physical Damage": "physical", "Fire Damage": "fire", "Cold Damage": "cold",
            "Lightning Damage": "lightning", "Chaos Damage": "chaos", "Elemental Damage": "fire"}
 _SCALAR = {"Critical Hit Chance": "critical_strike_chance", "Attacks per Second": "attacks_per_second",
@@ -50,8 +51,9 @@ def _read_properties(section: list[str], props: dict[str, float]) -> dict[str, s
             continue
         key, value = m["key"].strip(), m["value"]
         if key in _DAMAGE:
-            element = _DAMAGE[key]
-            for low, high in _PAIR.findall(value):
+            # "Elemental Damage: 27-36 (fire), 9-13 (cold)" names the element after each range.
+            for low, high, tag in _TAGGED_PAIR.findall(value):
+                element = tag if tag in _ELEMENTS else _DAMAGE[key]
                 props[f"{element}_damage_min"] = props.get(f"{element}_damage_min", 0) + float(low)
                 props[f"{element}_damage_max"] = props.get(f"{element}_damage_max", 0) + float(high)
         elif key in _SCALAR:

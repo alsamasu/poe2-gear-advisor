@@ -117,3 +117,66 @@ class ItemTextTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+REAL = Path(__file__).parent / "fixtures" / "clip"
+
+
+def real(name):
+    return parse_item((REAL / f"{name}.txt").read_text(), GD)
+
+
+class RealSampleTest(unittest.TestCase):
+    """Item text as the game copies it, from another tool's test data (see clip/SOURCE.md)."""
+
+    def test_elemental_damage_line_is_split_by_element(self):
+        p = real("rare_bow").properties
+        self.assertEqual((p["fire_damage_min"], p["fire_damage_max"]), (27.0, 36.0))
+        self.assertEqual((p["cold_damage_min"], p["cold_damage_max"]), (9.0, 13.0))
+        self.assertEqual((p["lightning_damage_min"], p["lightning_damage_max"]), (5.0, 82.0))
+        self.assertEqual((p["physical_damage_min"], p["attacks_per_second"]), (36.0, 1.2))
+
+    def test_single_element_line(self):
+        p = real("magic_mace").properties
+        self.assertEqual((p["lightning_damage_min"], p["lightning_damage_max"]), (1.0, 50.0))
+
+    def test_header_lines_give_side_and_tier_and_are_not_mods(self):
+        mods = real("rare_ring").mods
+        self.assertEqual([(m.kind, m.affix, m.tier, m.text) for m in mods], [
+            ("implicit", None, None, "+8% to all Elemental Resistances"),
+            ("explicit", "prefix", 3, "+143 to Evasion Rating"),
+            ("explicit", "suffix", 7, "+12 to Strength"),
+            ("explicit", "suffix", 3, "8% increased Mana Regeneration Rate"),
+            ("explicit", "suffix", 3, "5% increased Light Radius"),
+            ("explicit", "suffix", 7, "+15% to Cold Resistance")])
+
+    def test_rune_quality_sockets_and_trailing_note(self):
+        it = real("rare_body_runed")
+        self.assertEqual((it.quality, it.sockets, it.ilvl, it.name, it.base_name),
+                         (20, 3, 80, "Hate Pelt", "Soldier Cuirass"))
+        self.assertEqual([m.text for m in it.mods if m.kind == "rune"],
+                         ["54% increased Armour, Evasion and Energy Shield"])
+        texts = [m.text for m in it.mods]
+        self.assertIn("+256 to Armour", texts)                       # "(desecrated)" tag dropped
+        self.assertIn("48% reduced Duration of Bleeding on You", texts)   # range written high-low
+        self.assertFalse(any("b/o" in t or "Note" in t for t in texts))
+
+    def test_fractured_desecrated_and_enchant(self):
+        it = real("rare_amulet_fractured")
+        by_text = {m.text: m for m in it.mods}
+        self.assertEqual(by_text["+37% to Cold Resistance"].affix, "suffix")
+        self.assertEqual(by_text["+17% to Fire and Chaos Resistances"].affix, "suffix")
+        self.assertEqual(by_text["18% increased Rarity of Items found"].kind, "implicit")
+        # Not a stat the data knows: kept and reported, never dropped.
+        self.assertEqual(by_text["Allocates Cooked"].kind, "unrecognised")
+        self.assertNotIn("Fractured Item", by_text)
+
+    def test_normal_item_has_no_mods(self):
+        it = real("normal_helmet")
+        self.assertEqual((it.rarity, it.quality, it.mods), ("normal", 9, []))
+        self.assertEqual((it.properties["armour"], it.properties["energy_shield"]), (174.0, 60.0))
+
+    def test_unique_flavour_text_is_not_a_mod(self):
+        it = real("unique_focus")
+        self.assertEqual(len(it.mods), 5)
+        self.assertEqual(it.name, "The Eternal Spark")
