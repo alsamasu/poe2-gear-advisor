@@ -37,6 +37,14 @@ Shift has to be held alone for a moment, so typing capitals or shift-clicking do
 Each hold sends the game one copy keystroke and reads the clipboard once. Nothing is read
 from the screen.
 
+The copy keystroke (Ctrl+C or Ctrl+Alt+C) is the only input the tool ever makes. It is
+addressed to the game's window alone: the tool does not use the desktop's synthetic
+keyboard, so it needs no "control input devices" permission, no other program sees the
+keystroke, and it never presses or releases a key you are holding.
+
+Pressing the game's copy key yourself over an item shows the panel too, with nothing sent
+by the tool at all.
+
 Worn gear is learned from where the cursor is: an item in the upper part of the inventory
 panel is something you wear. A worn item later seen in the backpack is forgotten again, and
 the panel asks you to hold Shift over its replacement.

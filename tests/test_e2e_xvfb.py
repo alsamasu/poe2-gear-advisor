@@ -132,16 +132,20 @@ class ShiftTriggerTest(unittest.TestCase):
         self.check("game_saw_shift", "yes")
 
     def test_learns_which_copy_keystroke_the_game_answers(self):
-        self.check("press1_panel", "no")       # first way tried: the stand-in refuses it
+        # The stand-in only answers the detailed copy, which is the second way tried.
+        self.check("press1_panel", "no")
         self.check("press1_chords", "1")
-        self.check("press2_panel", "yes")      # second way works
+        self.check("press2_panel", "yes")
         self.check("press2_chords", "1")
         self.check("press3_panel", "yes")      # and is kept
         self.check("press3_chords", "1")
-        self.assertEqual(self.state.get("copy_choice"), {"Shift": 1}, self.detail)
+        self.assertEqual(self.state.get("copy_choice"), {"Shift": "Control+Alt+c"}, self.detail)
 
     def test_shift_is_still_down_for_the_game_after_the_copy(self):
         self.check("shift_after_copy", "1")
+
+    def test_the_tool_never_presses_or_releases_shift_itself(self):
+        self.check("shift_events_match_the_players", "yes")
 
     def test_release_hides_the_panel(self):
         self.check("released_panel", "no")

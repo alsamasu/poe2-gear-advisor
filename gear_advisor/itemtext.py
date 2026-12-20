@@ -72,7 +72,8 @@ def _mods(section: list[str], default_kind: str, base, gd: GameData) -> list[Mod
         header = _HEADER.match(line)
         if header:
             what = header["what"].strip().lower()
-            affix = what if what in ("prefix", "suffix") else None
+            # "Fractured Suffix" and "Desecrated Prefix" are still a suffix and a prefix.
+            affix = next((side for side in ("prefix", "suffix") if side in what.split()), None)
             tier = int(header["tier"]) if header["tier"] else None
             header_kind = "implicit" if "implicit" in what else None
             continue
@@ -113,7 +114,7 @@ def parse_item(text: str | None, gd: GameData) -> Item | None:
     for line in head[1:]:
         if line.startswith("Rarity:"):
             rarity = line.split(":", 1)[1].strip().lower()
-        else:
+        elif not line.startswith("You cannot use this item"):
             names.append(line)
     base_name = _base_name(names, rarity, gd)
     base = gd.base_by_name(base_name)
@@ -147,4 +148,5 @@ def parse_item(text: str | None, gd: GameData) -> Item | None:
             explicit_done = True
     return Item(item_class=base.item_class if base else class_text, rarity=rarity,
                 name=names[0] if names else base_name, base_name=base_name, base=base, ilvl=ilvl,
-                quality=quality, sockets=sockets, properties=props, mods=mods, raw=text)
+                quality=quality, sockets=sockets, properties=props, mods=mods, raw=text,
+                identified=not any(section == ["Unidentified"] for section in sections))

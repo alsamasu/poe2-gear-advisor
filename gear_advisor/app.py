@@ -39,10 +39,14 @@ class App:
         self.input = Input(cfg, self.evaluate_down, self.evaluate_up, self.mark,
                            self.clipboard_item, self.toggle_menu,
                            copy_choice=self.session.copy_choice(cfg.evaluate_key),
-                           on_copy_choice=lambda i: self.session.set_copy_choice(cfg.evaluate_key, i))
+                           on_copy_choice=self._copy_settled)
         self._hide_timer = 0
         self._last_item: str | None = None
         self._busy = False
+
+    def _copy_settled(self, name: str) -> None:
+        print(f"poe2-gear-advisor: copy keystroke settled: {name}", file=sys.stderr, flush=True)
+        self.session.set_copy_choice(self.cfg.evaluate_key, name)
 
     # ---------------------------------------------------------------- helpers
     def _capture(self, text: str | None) -> None:

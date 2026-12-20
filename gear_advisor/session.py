@@ -77,12 +77,13 @@ class Session:
         tmp.write_text(json.dumps(self._state, indent=1))
         tmp.replace(self._state_path)
 
-    def copy_choice(self, trigger: str) -> int | None:
+    def copy_choice(self, trigger: str) -> str | None:
         """The copy keystroke that was found to work with this trigger key."""
-        return self._state["copy_choice"].get(trigger)
+        choice = self._state["copy_choice"].get(trigger)
+        return choice if isinstance(choice, str) else None
 
-    def set_copy_choice(self, trigger: str, index: int) -> None:
-        self._state["copy_choice"][trigger] = index
+    def set_copy_choice(self, trigger: str, name: str) -> None:
+        self._state["copy_choice"][trigger] = name
         self._save()
 
     @property

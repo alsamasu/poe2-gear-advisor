@@ -303,6 +303,13 @@ class AdvisorTest(unittest.TestCase):
         self.assertEqual(m.state, "verdict")
         self.assertIsNotNone(self.adv.store.get("Belt"))
 
+    def test_unidentified_item_gets_no_verdict(self):
+        self.wear(jacket(10), "Chest")
+        unknown = jacket(0)
+        unknown.mods, unknown.identified = [], False
+        m = self.see(unknown)
+        self.assertEqual((m.state, m.headline), ("unidentified", "Unidentified - identify it to compare"))
+
     def test_panel_names_the_character_and_level(self):
         self.wear(belt(10), "Belt")
         self.assertEqual(self.see(belt(20)).bracket, "Level 10+ - from level 10 | mcrphase 12")

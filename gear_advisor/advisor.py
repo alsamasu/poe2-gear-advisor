@@ -118,6 +118,10 @@ class Advisor:
             message = "Base not in data - run update-data"
             return PanelModel("no_base", message, tag, base=[message])
 
+        if not item.identified:
+            # Its mods are hidden, so any comparison would be against an empty item.
+            return PanelModel("unidentified", "Unidentified - identify it to compare", tag)
+
         # A paired slot the bracket lists only once is judged by its sibling's list.
         specs = {s: bracket.slots.get(s) or bracket.slots[slots[0]] for s in slots}
         if zone in ("worn-left", "worn-right"):

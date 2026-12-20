@@ -5,7 +5,8 @@ set -u
 P=$1; W=$2
 cd "$P" || exit 1
 export GDK_BACKEND=x11 PYTHONPATH="$P"
-python3 tests/fake_game.py "$W/item.txt" "$W/game.log" &
+# The stand-in takes plain X key events, as the game does under Wine.
+GDK_CORE_DEVICE_EVENTS=1 python3 tests/fake_game.py "$W/item.txt" "$W/game.log" &
 GAME=$!
 python3 -m gear_advisor run > "$W/app.log" 2>&1 &
 APP=$!

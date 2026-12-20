@@ -1,5 +1,6 @@
 """Global hotkeys, the copy keystroke, and the clipboard, on the X server the game runs on."""
 import os
+import sys
 import time
 
 os.environ.setdefault("GDK_BACKEND", "x11")
@@ -10,7 +11,7 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 from Xlib import X, XK, display as xdisplay  # noqa: E402
-from Xlib.ext import xtest  # noqa: E402
+from Xlib.protocol import event as xevent  # noqa: E402
 
 GAME_CLASS = "steam_app_2694490"
 _MODIFIERS = {"control": ("Control", X.ControlMask, "Control_L", "Control_R"),
@@ -28,6 +29,9 @@ _BUTTONS = X.Button1Mask | X.Button2Mask | X.Button3Mask
 def is_modifier(spec: str) -> bool:
     """True for a setting that names a modifier alone, e.g. 'Shift'."""
     return spec.strip().lower() in _MODIFIERS
+
+
+_MOD_BITS = X.ShiftMask | X.ControlMask | X.Mod1Mask | X.Mod4Mask
 
 
 class HoldWatch:
@@ -75,7 +79,7 @@ class CopyPlan:
         if got_item:
             self.locked = index
             return True
-        self._next = index + 1
+        self._next += 1
         return False
 
 
@@ -99,8 +103,8 @@ class Input:
     """Owns one X connection for grabs and synthetic keys, and the GTK clipboard."""
 
     def __init__(self, cfg, on_evaluate_down, on_evaluate_up, on_mark, on_clipboard_item,
-                 on_menu=lambda: None, copy_choice: int | None = None,
-                 on_copy_choice=lambda index: None):
+                 on_menu=lambda: None, copy_choice: str | None = None,
+                 on_copy_choice=lambda name: None):
         self.cfg = cfg
         self._on_down, self._on_up, self._on_mark = on_evaluate_down, on_evaluate_up, on_mark
         self._on_menu = on_menu
@@ -129,14 +133,12 @@ class Input:
         self._mark = self._resolve(cfg.mark_key)
         self._menu = self._resolve(cfg.menu_key)
         self._menu_held = False
-        if cfg.copy_key != "auto":
-            self._methods = [(self._resolve(cfg.copy_key), False)]
-        else:
-            plain, detailed = self._resolve("Control+c"), self._resolve("Control+Alt+c")
-            # With a watched modifier held, the game may only copy once it is let go.
-            self._methods = ([(plain, False), (plain, True), (detailed, False), (detailed, True)]
-                             if self._passive else [(plain, False), (detailed, False)])
-        self._plan = CopyPlan(len(self._methods), copy_choice)
+        # The player's own keys are never pressed or released for them: the keystroke is
+        # sent with whatever they are holding left as it is.
+        self._method_names = ["Control+c", "Control+Alt+c"] if cfg.copy_key == "auto" else [cfg.copy_key]
+        self._methods = [self._resolve(name) for name in self._method_names]
+        known = self._method_names.index(copy_choice) if copy_choice in self._method_names else None
+        self._plan = CopyPlan(len(self._methods), known)
         self._on_copy_choice = on_copy_choice
         self._clipboard.connect("owner-change", self._owner_changed)
 
@@ -192,6 +194,9 @@ class Input:
                     self._on_up()
 
     def _watch_trigger(self) -> bool:
+        if self._copying:
+            # The copy lets go of the key for an instant; that is not the player releasing it.
+            return True
         keymap = list(self._d.query_keymap())
         held = any(self._down(code, keymap) for code in self._trigger)
         for code in self._trigger:
@@ -296,30 +301,36 @@ class Input:
     # -------------------------------------------------------------- clipboard
     def _owner_changed(self, *_args) -> None:
         self._changed = True
-        if self._copying or self.cfg.trigger != "clipboard":
+        if self._copying:
             return
         text = self._clipboard.wait_for_text()
         if text and text.lstrip().startswith("Item Class:") and self.game_focused():
             self._on_clipboard_item(text)
 
-    def _tap(self, keycode: int, mod_codes: list[tuple[int, int]], lift: tuple[int, ...] = ()) -> None:
-        # A modifier the player is already holding is left alone: releasing it here
-        # would let go of their key for them.
+    def _tap(self, keycode: int, mask: int, mod_codes: list[tuple[int, int]]) -> None:
+        """Send one keystroke to the window that has the keyboard, as events addressed to
+        that window alone. Nothing is pressed on the desktop's keyboard, so no other
+        program sees it and no key can be left held."""
+        focus = self._d.get_input_focus().focus
+        if not hasattr(focus, "send_event"):
+            return
+        # A modifier the player is already holding is left alone.
         keymap = self._d.query_keymap()
         ours = [left for left, right in mod_codes
                 if not self._down(left, keymap) and not self._down(right, keymap)]
-        # lift: held keys let go for the length of the keystroke and pressed again after,
-        # all in one batch so the player's key is back down before anything else happens.
-        for code in lift:
-            xtest.fake_input(self._d, X.KeyRelease, code)
+        held = self._root.query_pointer().mask & _MOD_BITS
+
+        def send(kind, code, state):
+            focus.send_event(kind(time=X.CurrentTime, root=self._root, window=focus, child=X.NONE,
+                                  root_x=0, root_y=0, event_x=0, event_y=0, state=state,
+                                  same_screen=1, detail=code),
+                             event_mask=X.KeyPressMask | X.KeyReleaseMask, propagate=True)
         for code in ours:
-            xtest.fake_input(self._d, X.KeyPress, code)
-        xtest.fake_input(self._d, X.KeyPress, keycode)
-        xtest.fake_input(self._d, X.KeyRelease, keycode)
+            send(xevent.KeyPress, code, held)
+        send(xevent.KeyPress, keycode, held | mask)
+        send(xevent.KeyRelease, keycode, held | mask)
         for code in reversed(ours):
-            xtest.fake_input(self._d, X.KeyRelease, code)
-        for code in lift:
-            xtest.fake_input(self._d, X.KeyPress, code)
+            send(xevent.KeyRelease, code, held | mask)
         self._d.flush()
 
     def copy_item(self) -> str | None:
@@ -331,8 +342,8 @@ class Input:
             keymap = self._d.query_keymap()
             held = tuple(code for code in self._trigger if self._down(code, keymap))
             index = self._plan.pick()
-            (keycode, _mask, mod_codes), lift = self._methods[index]
-            self._tap(keycode, mod_codes, held if lift else ())
+            keycode, mask, mod_codes = self._methods[index]
+            self._tap(keycode, mask, mod_codes)
             deadline = time.monotonic() + _COPY_WAIT
             context = GLib.MainContext.default()
             while not self._changed and time.monotonic() < deadline:
@@ -340,8 +351,13 @@ class Input:
                 time.sleep(0.005)
             text = self._clipboard.wait_for_text() if self._changed else None
             got_item = bool(text and text.lstrip().startswith("Item Class:"))
+            unsettled = self._plan.locked is None
             if self._plan.result(index, got_item, learning=bool(held)):
-                self._on_copy_choice(index)
+                self._on_copy_choice(self._method_names[index])
+            elif unsettled and held:
+                # Until one way is known to work, each try is noted for later diagnosis.
+                print(f"poe2-gear-advisor: copy try {self._method_names[index]}: no item came back",
+                      file=sys.stderr, flush=True)
             if not self._changed:
                 return None
             if previous is not None and previous != text:

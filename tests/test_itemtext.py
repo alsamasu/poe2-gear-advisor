@@ -180,3 +180,17 @@ class RealSampleTest(unittest.TestCase):
         it = real("unique_focus")
         self.assertEqual(len(it.mods), 5)
         self.assertEqual(it.name, "The Eternal Spark")
+
+    def test_cannot_use_line_is_not_the_base_name(self):
+        text = (REAL / "rare_ring.txt").read_text().replace(
+            "Prismatic Ring\n", "Prismatic Ring\nYou cannot use this item. Its stats will be ignored\n")
+        it = parse_item(text, GD)
+        self.assertEqual((it.name, it.base_name), ("Rune Loop", "Prismatic Ring"))
+
+    def test_unidentified_item(self):
+        text = ("Item Class: Body Armours\nRarity: Rare\nWaxed Jacket\n--------\nEvasion Rating: 53\n"
+                "Energy Shield: 25\n--------\nRequires: 13 Dexterity, 13 Int\n--------\nItem Level: 14\n"
+                "--------\nUnidentified\n")
+        it = parse_item(text, GD)
+        self.assertEqual((it.base_name, it.mods, it.identified), ("Waxed Jacket", [], False))
+        self.assertTrue(real("rare_ring").identified)

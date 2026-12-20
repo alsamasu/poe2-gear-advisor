@@ -27,6 +27,7 @@ class Item:
     properties: dict[str, float] = field(default_factory=dict)
     mods: list[Mod] = field(default_factory=list)
     raw: str = ""
+    identified: bool = True
 
     def stat(self, stat_id: str, bare: bool) -> float:
         """Total of one stat over the item's mods; bare leaves out what runes add."""
@@ -38,7 +39,7 @@ class Item:
             "item_class": self.item_class, "rarity": self.rarity, "name": self.name,
             "base_name": self.base_name, "base_id": self.base.id if self.base else None,
             "ilvl": self.ilvl, "quality": self.quality, "sockets": self.sockets,
-            "properties": self.properties, "raw": self.raw,
+            "properties": self.properties, "raw": self.raw, "identified": self.identified,
             "mods": [{"text": m.text, "stats": m.stats, "kind": m.kind, "affix": m.affix,
                       "tier": m.tier} for m in self.mods],
         })
@@ -50,4 +51,5 @@ class Item:
                 for m in d["mods"]]
         base = gd.base_by_id(d["base_id"]) if d["base_id"] else None
         return cls(d["item_class"], d["rarity"], d["name"], d["base_name"], base, d["ilvl"],
-                   d["quality"], d["sockets"], d["properties"], mods, d["raw"])
+                   d["quality"], d["sockets"], d["properties"], mods, d["raw"],
+                   d.get("identified", True))

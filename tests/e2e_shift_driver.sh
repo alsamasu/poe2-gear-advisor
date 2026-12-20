@@ -1,12 +1,12 @@
 #!/bin/sh
 # Runs inside a private X server (xvfb-run). Args: project-dir work-dir
-# The stand-in game only copies on Ctrl+C while Shift is NOT down, so the tool has to
-# find the way of copying that works.
+# The stand-in game only answers Ctrl+Alt+C, so the tool has to find that.
 set -u
 P=$1; W=$2
 cd "$P" || exit 1
-export GDK_BACKEND=x11 PYTHONPATH="$P" FAKE_GAME_COPY=ctrl_noshift
-python3 tests/fake_game.py "$W/item.txt" "$W/game.log" &
+export GDK_BACKEND=x11 PYTHONPATH="$P"
+# The stand-in takes plain X key events, as the game does under Wine.
+GDK_CORE_DEVICE_EVENTS=1 python3 tests/fake_game.py "$W/item.txt" "$W/game.log" &
 GAME=$!
 python3 -m gear_advisor run --with-game > "$W/app.log" 2>&1 &
 APP=$!
@@ -43,6 +43,8 @@ xdotool key b; sleep 0.2
 echo "shift_after_copy $(grep -c 'key B .*shift=1' "$W/game.log")"
 xdotool keyup shift; sleep 0.4
 echo "released_panel $(shown)"
+# One Shift press came from the player in this stretch; the game must have seen exactly one.
+[ "$(grep -c '^key Shift_L' "$W/game.log")" = 1 ] && echo "shift_events_match_the_players yes" || echo "shift_events_match_the_players no"
 
 : > "$W/game.log"
 xdotool keydown shift; sleep 0.9

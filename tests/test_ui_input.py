@@ -1,6 +1,9 @@
 import unittest
 
+from pathlib import Path
 from types import SimpleNamespace
+
+from Xlib import X
 
 from gear_advisor.ui_input import CopyPlan, HoldWatch, Input, is_modifier, parse_key
 
@@ -43,6 +46,70 @@ class HoldWatchTest(unittest.TestCase):
         self.assertEqual(events, [("down", 0.2), ("up", 0.4)])
 
 
+class WindowOnlyKeysTest(unittest.TestCase):
+    """The copy keystroke is addressed to the game's window. It never goes through the
+    desktop's synthetic keyboard, which needs a permission and reaches every program."""
+
+    def make(self, held_mask=0):
+        sent = []
+
+        class Window(int):
+            def send_event(self, ev, **kw):
+                sent.append((ev.type, ev.detail, ev.state))
+
+        class Root(int):
+            def query_pointer(self):
+                return SimpleNamespace(mask=held_mask)
+        window = Window(0x400001)
+        inp = Input.__new__(Input)
+        inp._d = SimpleNamespace(query_keymap=lambda: [0] * 32, flush=lambda: None,
+                                 get_input_focus=lambda: SimpleNamespace(focus=window))
+        inp._root = Root(1)
+        return inp, sent
+
+    def test_keystroke_is_sent_to_the_focused_window_with_shift_left_as_it_is(self):
+        inp, sent = self.make(held_mask=X.ShiftMask)
+        inp._tap(54, X.ControlMask, [(37, 105)])
+        both = X.ShiftMask | X.ControlMask
+        self.assertEqual(sent, [(X.KeyPress, 37, X.ShiftMask), (X.KeyPress, 54, both),
+                                (X.KeyRelease, 54, both), (X.KeyRelease, 37, both)])
+
+    def test_no_window_focused_sends_nothing(self):
+        inp, sent = self.make()
+        inp._d.get_input_focus = lambda: SimpleNamespace(focus=X.NONE)
+        inp._tap(54, X.ControlMask, [(37, 105)])
+        self.assertEqual(sent, [])
+
+    def test_package_has_no_synthetic_keyboard_code(self):
+        import gear_advisor
+        for source in Path(gear_advisor.__file__).parent.glob("*.py"):
+            self.assertNotIn("xtest", source.read_text().lower(), source.name)
+
+
+class ManualCopyTest(unittest.TestCase):
+    """Pressing the game's own copy key over an item shows the panel too."""
+
+    def make(self, text, copying=False):
+        seen = []
+        inp = Input.__new__(Input)
+        inp.cfg = SimpleNamespace(trigger="hold")
+        inp._copying, inp._changed = copying, False
+        inp._clipboard = SimpleNamespace(wait_for_text=lambda: text)
+        inp.game_focused = lambda: True
+        inp._on_clipboard_item = seen.append
+        inp._owner_changed()
+        return seen
+
+    def test_item_copied_by_the_player_is_handed_over(self):
+        self.assertEqual(self.make("Item Class: Rings\nRarity: Rare\n"), ["Item Class: Rings\nRarity: Rare\n"])
+
+    def test_other_clipboard_text_is_ignored(self):
+        self.assertEqual(self.make("hello"), [])
+
+    def test_the_tools_own_copy_is_not_handled_twice(self):
+        self.assertEqual(self.make("Item Class: Rings\n", copying=True), [])
+
+
 class CopyPlanTest(unittest.TestCase):
     """Finds out which copy keystroke the game answers to, one try per press."""
 
@@ -60,6 +127,7 @@ class CopyPlanTest(unittest.TestCase):
         plan = CopyPlan(2)
         for _ in range(3):
             plan.result(plan.pick(), False, True)
+        self.assertEqual(plan.pick(), 1)
         self.assertEqual(plan.pick(), 1)
 
     def test_presses_made_without_the_trigger_held_teach_nothing(self):
