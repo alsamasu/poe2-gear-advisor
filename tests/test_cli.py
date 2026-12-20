@@ -106,6 +106,20 @@ class CliTest(unittest.TestCase):
         self.assertIn("Replace Main hand: +", out)
         self.assertIn("Simple Dagger (10) beats your Crone Knife (5)", out)
 
+    def test_use_pins_the_character(self):
+        self.ready()
+        with self.log.open("a") as f:
+            f.write("2026/12/20 05:00:00 1 ab [INFO Client 324] : friend (Monk) is now level 40\n")
+        out = self.run_cli("status")[1]
+        self.assertIn("friend (Monk) level 40", out)
+        self.assertIn("gear-advisor use <name>", out)
+        self.assertEqual(self.run_cli("use", "mcrphase")[0], 0)
+        out = self.run_cli("status")[1]
+        self.assertIn("mcrphase (Shadow) level 12", out)
+        self.assertNotIn("gear-advisor use <name>", out)
+        self.assertEqual(self.run_cli("use", "friend")[0], 0)
+        self.assertEqual((self.cfg_dir / "config.toml").read_text().count("character ="), 1)
+
     def test_no_command_shows_usage(self):
         code, out, err = self.run_cli()
         self.assertEqual(code, 2)

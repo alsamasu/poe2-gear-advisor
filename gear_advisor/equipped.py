@@ -17,9 +17,10 @@ _REMARK_WINDOW = 2.0
 
 def slots_for(item: Item, bracket: Bracket, gd: GameData) -> list[str]:
     """Slots of this build the item could go in; empty when the build has no use for it."""
-    if item.base is None:
+    # An item whose base is newer than the data still names its class in the copied text.
+    cls = item.base.item_class if item.base is not None else gd.class_id(item.item_class)
+    if cls is None:
         return []
-    cls = item.base.item_class
     slots = []
     for slot, spec in bracket.slots.items():
         example = gd.base_by_id(spec.example.base_id) if spec.example else None

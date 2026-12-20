@@ -12,6 +12,7 @@ FILES = ("base_items.min.json", "mods.min.json", "item_classes.min.json")
 _NUM = r"\d+(?:\.\d+)?"
 _RANGE = re.compile(rf"\((-?{_NUM})-(-?{_NUM})\)")
 _NUMBER = re.compile(_NUM)
+_TOKEN = re.compile(rf"\((-?{_NUM})-(-?{_NUM})\)|{_NUM}")
 _MARKUP = re.compile(r"\[(?:[^\]|]*\|)?([^\]]*)\]")
 _ATTR_TAG = re.compile(r"^(?:str|dex|int)(?:_(?:str|dex|int))*_(?:armour|shield)$")
 _ARMOUR_KEYS = ("armour", "evasion", "energy_shield")
@@ -45,6 +46,7 @@ class _Template:
     scales: tuple[float, ...]
     fixed: tuple[float, ...]   # values for stats the text carries no number for
     mod: str
+    affix: str | None = None
 
 
 def plain(text: str) -> str:
@@ -63,30 +65,46 @@ def _spawnable(weights: tuple[tuple[str, int], ...], tags: tuple[str, ...]) -> b
     return False
 
 
-def _line_template(line: str, stats: list[dict], mod: str) -> _Template | None:
-    """Regex for one display line plus the stats its numbers stand for."""
-    has_range = bool(_RANGE.search(line))
-    token = re.compile(rf"\((-?{_NUM})-(-?{_NUM})\)" if has_range else _NUM)
+def _line_template(line: str, stats: list[dict], mod: str, affix: str | None) -> _Template | None:
+    """Regex for one display line plus the stats its numbers stand for.
+
+    Every number on the line is a value when there are no more numbers than stats, so a
+    fixed "1" beside a rolled range ("Adds 1 to (4-6)") is read too. With more numbers than
+    stats, only the rolled ranges are values and the rest is wording ("per 10 Spirit")."""
+    # A stat fixed at zero has no number on the line.
+    valued = [s for s in stats if s["min"] or s["max"]] or list(stats)
+    stats = valued + [s for s in stats if s not in valued]
+    tokens = list(_TOKEN.finditer(line))
+    if len(tokens) > len(valued):
+        tokens = [t for t in tokens if t.group(2) is not None]
+        if len(tokens) > len(valued):
+            return None
     parts, shown_max, pos = [], [], 0
-    for m in token.finditer(line):
+    for m in tokens:
         parts.append(re.escape(line[pos:m.start()]))
         parts.append(rf"(-?{_NUM})")
-        shown_max.append(float(m.group(2)) if has_range else float(m.group()))
+        shown_max.append(float(m.group(2)) if m.group(2) is not None else float(m.group()))
         pos = m.end()
     parts.append(re.escape(line[pos:]))
-    if len(shown_max) > len(stats):
-        return None
     scales = []
     for shown, stat in zip(shown_max, stats):
         scales.append(stat["max"] / shown if shown and stat["max"] else 1.0)
     ids = tuple(s["id"] for s in stats)
     fixed = tuple(float(s["min"]) for s in stats[len(shown_max):])
-    return _Template(re.compile("".join(parts)), ids, tuple(scales), fixed, mod)
+    return _Template(re.compile("".join(parts)), ids, tuple(scales), fixed, mod, affix)
+
+
+@dataclass(frozen=True)
+class Match:
+    stats: list[tuple[str, float]]
+    affix: str | None   # prefix | suffix, for mods that are rolled affixes
 
 
 class GameData:
-    def __init__(self, bases: dict[str, Base], mods: dict[str, dict]):
+    def __init__(self, bases: dict[str, Base], mods: dict[str, dict],
+                 classes: dict[str, dict] | None = None):
         self._bases = bases
+        self._class_ids = {c.get("name"): key for key, c in (classes or {}).items() if c.get("name")}
         self._by_name: dict[str, Base] = {}
         for base in bases.values():
             current = self._by_name.get(base.name)
@@ -114,7 +132,9 @@ class GameData:
             bases[key] = Base(key, b.get("name", ""), b.get("item_class", ""), b.get("drop_level", 0),
                               tuple(b.get("tags", [])), props, b.get("domain", "item"),
                               tuple(b.get("implicits", [])), b.get("release_state", "released"))
-        return cls(bases, mods)
+        classes_file = directory / "item_classes.min.json"
+        classes = json.loads(classes_file.read_text()) if classes_file.is_file() else None
+        return cls(bases, mods, classes)
 
     def _index_mods(self, mods: dict[str, dict]) -> None:
         multi = []
@@ -132,13 +152,14 @@ class GameData:
             if not text or not stats:
                 continue
             lines = plain(text).split("\n")
+            affix = m["generation_type"] if m.get("generation_type") in ("prefix", "suffix") else None
             if len(lines) == 1:
-                self._add_template(lines[0], stats, key)
+                self._add_template(lines[0], stats, key, affix)
             else:
-                multi.append((key, lines, stats))
+                multi.append((key, lines, stats, affix))
         # A line of a multi-line mod usually also exists as a mod of its own; whatever
         # one line is left over takes the stats the others did not explain.
-        for key, lines, stats in multi:
+        for key, lines, stats, affix in multi:
             remaining = list(stats)
             unknown = []
             for line in lines:
@@ -150,10 +171,10 @@ class GameData:
                 else:
                     unknown.append(line)
             if len(unknown) == 1 and remaining:
-                self._add_template(unknown[0], remaining, key)
+                self._add_template(unknown[0], remaining, key, affix)
 
-    def _add_template(self, line: str, stats: list[dict], mod: str) -> None:
-        template = _line_template(line, stats, mod)
+    def _add_template(self, line: str, stats: list[dict], mod: str, affix: str | None) -> None:
+        template = _line_template(line, stats, mod, affix)
         if template is None:
             return
         bucket = self._templates.setdefault(skeleton(line), [])
@@ -224,7 +245,15 @@ class GameData:
     def stat_text(self, stat_id: str) -> str:
         return self._texts.get(stat_id, stat_id)
 
+    def class_id(self, display_name: str) -> str | None:
+        """The data's item class for the name the game shows ("Daggers" -> "Dagger")."""
+        return self._class_ids.get(display_name)
+
     def match_line(self, text: str, base: Base | None) -> list[tuple[str, float]] | None:
+        found = self.match(text, base)
+        return found.stats if found else None
+
+    def match(self, text: str, base: Base | None) -> Match | None:
         text = text.strip()
         hits = []
         for template in self._templates.get(skeleton(text), ()):
@@ -241,9 +270,12 @@ class GameData:
                 if on_base:
                     template, m = candidate
                     break
-        values = [float(g) * scale for g, scale in zip(m.groups(), template.scales)]
+        # Stats are whole numbers; a line shown in other units (per second for per
+        # minute, percent for hundredths) is rounded back onto them.
+        values = [float(g) if scale == 1.0 else float(round(float(g) * scale))
+                  for g, scale in zip(m.groups(), template.scales)]
         values += list(template.fixed)
-        return [(i, round(v, 4)) for i, v in zip(template.ids, values)]
+        return Match([(i, round(v, 4)) for i, v in zip(template.ids, values)], template.affix)
 
 
 def _http_get(url: str) -> bytes:

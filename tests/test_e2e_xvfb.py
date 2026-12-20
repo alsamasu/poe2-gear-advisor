@@ -85,6 +85,14 @@ class EndToEndTest(unittest.TestCase):
         self.check("equipped_files", "1")
         self.check("mark_panel_after_timeout", "no")
 
+    def test_second_slot_with_the_modifier_held_throughout(self):
+        self.check("double_mark_chords", "2")
+        # The dagger recorded earlier stays in the main hand; this one moves to the off hand.
+        self.check("double_mark_slots", "Offhand,Weapon")
+
+    def test_a_long_press_of_the_mark_key_copies_once(self):
+        self.check("long_mark_chords", "1")
+
     def test_clean_exit_and_no_tracebacks(self):
         self.check("app_exit", "clean")
         self.check("tracebacks", "0")

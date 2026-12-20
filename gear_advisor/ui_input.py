@@ -13,8 +13,10 @@ from Xlib import X, XK, display as xdisplay  # noqa: E402
 from Xlib.ext import xtest  # noqa: E402
 
 GAME_CLASS = "steam_app_2694490"
-_MODIFIERS = {"control": ("Control", X.ControlMask, "Control_L"), "shift": ("Shift", X.ShiftMask, "Shift_L"),
-              "alt": ("Alt", X.Mod1Mask, "Alt_L"), "super": ("Super", X.Mod4Mask, "Super_L")}
+_MODIFIERS = {"control": ("Control", X.ControlMask, "Control_L", "Control_R"),
+              "shift": ("Shift", X.ShiftMask, "Shift_L", "Shift_R"),
+              "alt": ("Alt", X.Mod1Mask, "Alt_L", "Alt_R"),
+              "super": ("Super", X.Mod4Mask, "Super_L", "Super_R")}
 _LOCKS = (0, X.LockMask, X.Mod2Mask, X.LockMask | X.Mod2Mask)   # CapsLock, NumLock
 _COPY_WAIT = 0.25
 _RELEASE_POLL_MS = 30
@@ -51,6 +53,7 @@ class Input:
         self._changed = False
         self._copying = False
         self._held = False
+        self._mark_held = False
         self._grabbed = False
         self._evaluate = self._resolve(cfg.evaluate_key)
         self._mark = self._resolve(cfg.mark_key)
@@ -58,17 +61,18 @@ class Input:
         self._clipboard.connect("owner-change", self._owner_changed)
 
     # ------------------------------------------------------------------ setup
-    def _resolve(self, spec: str) -> tuple[int, int, list[int]]:
-        """(keycode, modifier mask, modifier keycodes) for a key setting."""
+    def _resolve(self, spec: str) -> tuple[int, int, list[tuple[int, int]]]:
+        """(keycode, modifier mask, [(left, right) keycodes per modifier]) for a key setting."""
         mods, key = parse_key(spec)
         keycode = self._d.keysym_to_keycode(XK.string_to_keysym(key))
         if keycode == 0:
             raise ValueError(f"key {key!r} is not on this keyboard layout")
         mask, mod_codes = 0, []
         for name in mods:
-            _, bit, keysym = _MODIFIERS[name.lower()]
+            _, bit, left, right = _MODIFIERS[name.lower()]
             mask |= bit
-            mod_codes.append(self._d.keysym_to_keycode(XK.string_to_keysym(keysym)))
+            mod_codes.append((self._d.keysym_to_keycode(XK.string_to_keysym(left)),
+                              self._d.keysym_to_keycode(XK.string_to_keysym(right))))
         return keycode, mask, mod_codes
 
     def start(self) -> None:
@@ -129,22 +133,41 @@ class Input:
         # copy keystroke sent next would be delivered to this program instead of the game.
         self._d.ungrab_keyboard(X.CurrentTime)
         self._d.flush()
+        if not self.game_focused():
+            # Focus left the game and the notice has not been handled yet.
+            self._sync_grabs()
+            return
         mask = event.state & ~(X.LockMask | X.Mod2Mask) & 0xFF
         if (event.detail, mask) == self._mark[:2]:
-            if not self._copying:
+            # Auto-repeat of a held key arrives as further presses; one press, one copy.
+            if not self._copying and not self._mark_held:
+                self._mark_held = True
                 self._on_mark()
+                GLib.timeout_add(_RELEASE_POLL_MS, self._watch_mark_release)
         elif (event.detail, mask) == self._evaluate[:2] and not self._held:
             self._held = True
             self._on_down()
             GLib.timeout_add(_RELEASE_POLL_MS, self._watch_release)
 
+    def _down(self, keycode: int, keymap=None) -> bool:
+        keymap = keymap or self._d.query_keymap()
+        return bool(keycode and keymap[keycode // 8] & (1 << (keycode % 8)))
+
     def _watch_release(self) -> bool:
-        keycode = self._evaluate[0]
-        keymap = self._d.query_keymap()
-        if keymap[keycode // 8] & (1 << (keycode % 8)):
+        down = self._down(self._evaluate[0])
+        # The query above can pull waiting events off the socket without waking the
+        # event watch; handle them now.
+        self._drain()
+        if down:
             return True
         self._held = False
         self._on_up()
+        return False
+
+    def _watch_mark_release(self) -> bool:
+        if self._down(self._mark[0]):
+            return True
+        self._mark_held = False
         return False
 
     # -------------------------------------------------------------- clipboard
@@ -156,12 +179,17 @@ class Input:
         if text and text.lstrip().startswith("Item Class:") and self.game_focused():
             self._on_clipboard_item(text)
 
-    def _tap(self, keycode: int, mod_codes: list[int]) -> None:
-        for code in mod_codes:
+    def _tap(self, keycode: int, mod_codes: list[tuple[int, int]]) -> None:
+        # A modifier the player is already holding is left alone: releasing it here
+        # would let go of their key for them.
+        keymap = self._d.query_keymap()
+        ours = [left for left, right in mod_codes
+                if not self._down(left, keymap) and not self._down(right, keymap)]
+        for code in ours:
             xtest.fake_input(self._d, X.KeyPress, code)
         xtest.fake_input(self._d, X.KeyPress, keycode)
         xtest.fake_input(self._d, X.KeyRelease, keycode)
-        for code in reversed(mod_codes):
+        for code in reversed(ours):
             xtest.fake_input(self._d, X.KeyRelease, code)
         self._d.flush()
 

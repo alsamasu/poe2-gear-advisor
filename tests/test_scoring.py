@@ -112,6 +112,19 @@ class ScoringTest(unittest.TestCase):
         s = score(it, SlotSpec(["pseudo.pseudo_total_strength"]), 12, GD, CFG)
         self.assertEqual((s.rows[0].value, s.rows[0].evaluated, s.rows[0].label), (8, True, "Total Strength"))
 
+    def test_added_damage_pair_is_judged_on_its_average(self):
+        spec = SlotSpec(["attack_minimum_added_lightning_damage"])
+        low = item("Iron Ring", [mod({"attack_minimum_added_lightning_damage": 1, "attack_maximum_added_lightning_damage": 4})])
+        high = item("Iron Ring", [mod({"attack_minimum_added_lightning_damage": 1, "attack_maximum_added_lightning_damage": 15})])
+        a, b = score(low, spec, 12, GD, CFG), score(high, spec, 12, GD, CFG)
+        self.assertEqual((a.rows[0].value, b.rows[0].value), (2.5, 8.0))
+        self.assertGreater(b.total, a.total)
+        ring = GD.base_by_name("Iron Ring")
+        ref = (GD.top_roll("attack_minimum_added_lightning_damage", ring, 12)
+               + GD.top_roll("attack_maximum_added_lightning_damage", ring, 12)) / 2
+        self.assertAlmostEqual(a.rows[0].norm, 2.5 / ref)
+        self.assertEqual(a.unranked, [])
+
     def test_empty_priority_list(self):
         s = score(SIMPLE, SlotSpec([]), 12, GD, CFG)
         self.assertEqual((s.rows, s.total, s.partial), ([], 0, False))

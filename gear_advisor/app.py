@@ -20,7 +20,7 @@ class App:
         self.cfg = cfg
         self.advisor = cli.load_advisor(cfg)
         self.panel = Panel(cfg.panel_offset)
-        self.tail = LogTail(cli.log_path(cfg))
+        self.tail = LogTail(cli.log_path(cfg), cfg.character)
         self.input = Input(cfg, self.evaluate_down, self.evaluate_up, self.mark, self.clipboard_item)
         self._hide_timer = 0
         self._last_item: str | None = None

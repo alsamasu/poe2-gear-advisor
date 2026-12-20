@@ -16,6 +16,7 @@ class Config:
     mark_key: str = "Control+grave"
     panel_offset: tuple[int, int] = (24, 0)
     level: int | None = None
+    character: str | None = None      # follow only this character's level-ups in the log
     bracket: str | None = None
     build: str | None = None
     trigger: str = "hold"

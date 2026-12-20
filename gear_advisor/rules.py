@@ -102,8 +102,7 @@ def _holds(cond: str, item: Item, spec: SlotSpec, base_better: bool) -> bool:
     if cond == "base_better":
         return base_better
     ranked = _ranked_ids(spec, int(cond.partition(":")[2]))
-    # Without the detailed copy the affix side is unknown; such a mod may be a prefix.
-    return any(m.affix in ("prefix", None) and any(s in ranked for s, _ in m.stats)
+    return any(m.affix == "prefix" and any(s in ranked for s, _ in m.stats)
                for m in _affixes(item))
 
 

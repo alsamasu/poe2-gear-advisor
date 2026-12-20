@@ -89,11 +89,30 @@ def _computed_row(item: Item, key: str, position: int, weight: float, level: int
     return Row(label, position, weight, val, min(1.0, val / ref), True, key)
 
 
+def _partner(stat_id: str, gd: GameData) -> str | None:
+    """The maximum half of an added-damage pair, given its minimum."""
+    if "minimum_added" not in stat_id:
+        return None
+    other = stat_id.replace("minimum_added", "maximum_added")
+    return other if gd.knows_stat(other) else None
+
+
 def _stat_row(item: Item, stat_id: str, position: int, weight: float, level: int,
               gd: GameData, bare: bool) -> Row:
     if stat_id in PSEUDO:
         label, parts, ref_stat, ref_mult = PSEUDO[stat_id]
         val = sum(item.stat(s, bare) * mult for s, mult in parts)
+    elif gd.knows_stat(stat_id) and _partner(stat_id, gd):
+        # "Adds X to Y": the guide names the minimum; judge the average of the pair.
+        other = _partner(stat_id, gd)
+        label = gd.stat_text(stat_id)
+        val = (item.stat(stat_id, bare) + item.stat(other, bare)) / 2
+        if item.base is None:
+            return Row(label, position, weight, val, None, False, stat_id)
+        tops = [gd.top_roll(s, item.base, level) or gd.first_roll(s, item.base) for s in (stat_id, other)]
+        if not all(tops):
+            return Row(label, position, weight, val, 0 if not val else None, not val, stat_id)
+        return Row(label, position, weight, val, max(0.0, min(1.0, val / (sum(tops) / 2))), True, stat_id)
     elif gd.knows_stat(stat_id):
         label, ref_stat, ref_mult = gd.stat_text(stat_id), stat_id, 1
         val = item.stat(stat_id, bare)
@@ -132,6 +151,7 @@ def score(item: Item, spec: SlotSpec, level: int, gd: GameData, cfg: Config,
         else:
             row = _stat_row(item, guide_id, index + 1, weight, level, gd, bare)
             used.add(guide_id)
+            used.add(guide_id.replace("minimum_added", "maximum_added"))
             used.update(s for s, _ in PSEUDO.get(guide_id, ("", ()))[1])
         rows.append(row)
     total = sum(r.weight * r.norm for r in rows if r.evaluated)

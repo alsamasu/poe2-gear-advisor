@@ -15,11 +15,14 @@ Run these as the user who plays the game, from this directory.
     python3 -m gear_advisor import https://maxroll.gg/poe2/build-guides/the-dagger-shadow-leveling-guide
     python3 -m gear_advisor update-data
     python3 -m gear_advisor status
+    python3 -m gear_advisor use <your character name>
     python3 -m gear_advisor run
 
 `import` reads the guide's planner data (ranked stats per slot and level bracket, example
 items, notes). `update-data` downloads the current base and mod tables. Neither is
-contacted while you play. Re-run `import` when the guide changes and `update-data` after a
+contacted while you play. `use` matters because the game log also records other
+characters levelling up (your own alts and players near you); without it the tool follows
+whoever levelled last. The panel shows the character and level it is using. Re-run `import` when the guide changes and `update-data` after a
 game patch.
 
 ## In game
@@ -51,7 +54,8 @@ are right now.
     decay = 0.75                 # each guide rank is worth this much of the one above
     sidegrade_pct = 5
     panel_offset = [24, 0]
-    level = 14                   # only used when the game log has no level-up for you yet
+    character = "mcrphase"       # written by the use command
+    level = 14                   # only used when the game log has no level-up for that character
     bracket = "Set 1"            # pin a guide bracket instead of choosing by level
 
 Crafting advice lives in `~/.config/poe2-gear-advisor/builds/<id>.rules.toml` and is plain
@@ -88,6 +92,7 @@ game window; it is skipped when `xvfb-run`, `xdotool` or `xprop` is missing.
   samples in `tests/fixtures/clip-synth/` are hand-made. Real captures belong in
   `tests/fixtures/clip/`.
 - The panel sits beside the cursor, not docked to the game's tooltip frame.
-- Restoring the clipboard works for text. An image on the clipboard is replaced by the
-  item text.
+- Restoring the clipboard works for plain text. An image, copied files or formatted text
+  on the clipboard come back as plain text or not at all.
+- The keys do nothing while another modifier (Alt, Shift) is held.
 - Only Maxroll guides can be imported.

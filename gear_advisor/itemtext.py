@@ -82,12 +82,14 @@ def _mods(section: list[str], default_kind: str, base, gd: GameData) -> list[Mod
         line = _RANGE_NOTE.sub("", line).strip()
         if not line or line in _STATUS:
             continue
-        stats = gd.match_line(line, base)
-        if stats is None:
+        found = gd.match(line, base)
+        if found is None:
             mods.append(Mod(line, [], "unrecognised", affix, tier))
+        elif kind == "explicit":
+            # The plain copy does not say prefix or suffix; the mod data does.
+            mods.append(Mod(line, found.stats, kind, affix or found.affix, tier))
         else:
-            mods.append(Mod(line, stats, kind, affix if kind == "explicit" else None,
-                            tier if kind == "explicit" else None))
+            mods.append(Mod(line, found.stats, kind))
     return mods
 
 

@@ -2,7 +2,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from gear_advisor.gamedata import FILES, GameData, update_data
+import re
+
+from gear_advisor.gamedata import FILES, GameData, plain, update_data
 
 FIX = Path(__file__).parent / "fixtures" / "gamedata"
 GD = GameData.load(FIX)
@@ -99,6 +101,50 @@ class GameDataTest(unittest.TestCase):
 
     def test_match_line_only_seen_inside_a_two_line_mod(self):
         self.assertEqual(GD.match_line("5% increased Light Radius", None), [("light_radius_+%", 5.0)])
+
+    def test_literal_minimum_with_ranged_maximum(self):
+        # Tier text is "Adds 1 to (4-6) Lightning Damage": the 1 is a value too.
+        self.assertEqual(GD.match_line("Adds 1 to 19 Lightning Damage", DAGGER),
+                         [("local_minimum_added_lightning_damage", 1.0),
+                          ("local_maximum_added_lightning_damage", 19.0)])
+        self.assertEqual(GD.match_line("Adds 1 to 15 Lightning damage to Attacks", GD.base_by_name("Iron Ring")),
+                         [("attack_minimum_added_lightning_damage", 1.0),
+                          ("attack_maximum_added_lightning_damage", 15.0)])
+
+    def test_every_single_line_affix_reads_back_its_own_rolls(self):
+        import json
+        mods = json.loads((FIX / "mods.min.json").read_text())
+        rng = re.compile(r"\((-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\)")
+        affixes = {k: m for k, m in mods.items() if m.get("generation_type") in ("prefix", "suffix")
+                   and m.get("domain") == "item" and m.get("text") and "\n" not in m["text"] and m["stats"]}
+        wrong = []
+        for key, m in affixes.items():
+            text = m["text"]
+            # A name with no number in it ("Totemic Wood Lure") cannot carry a roll.
+            if not re.search(r"\d", text) and any(s["min"] != s["max"] for s in m["stats"]):
+                continue
+            for pick in (1, 2):
+                line = rng.sub(lambda g: g.group(pick), plain(text))
+                got = GD.match_line(line, None)
+                want = sorted(s["min"] if pick == 1 else s["max"] for s in m["stats"])
+                # The same words can belong to another stat (local and global attack
+                # speed); without a base the line alone cannot say which.
+                if got is not None and {i for i, _ in got} != {s["id"] for s in m["stats"]}:
+                    continue
+                if got is None or len(got) != len(want) or any(
+                        abs(a - b) > 0.011 * max(1, abs(b)) for a, b in zip(sorted(v for _, v in got), want)):
+                    wrong.append((key, line, got, want))
+        self.assertEqual(wrong[:5], [])
+
+    def test_match_reports_prefix_or_suffix(self):
+        self.assertEqual(GD.match("64% increased Physical Damage", DAGGER).affix, "prefix")
+        self.assertEqual(GD.match("7% increased Attack Speed", DAGGER).affix, "suffix")
+        self.assertIsNone(GD.match("Grants a pony", DAGGER))
+
+    def test_class_id_from_display_name(self):
+        self.assertEqual(GD.class_id("Daggers"), "Dagger")
+        self.assertEqual(GD.class_id("Body Armours"), "Body Armour")
+        self.assertIsNone(GD.class_id("Zzz"))
 
     def test_match_line_without_base(self):
         self.assertEqual(GD.match_line("+35 to maximum Life", None), [("base_maximum_life", 35.0)])

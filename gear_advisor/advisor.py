@@ -33,7 +33,7 @@ class PanelRow:
 
 @dataclass
 class PanelModel:
-    state: str   # verdict | no_item | no_slot | no_equipped | no_level | saved
+    state: str   # verdict | no_item | no_slot | no_base | no_equipped | no_level | saved
     headline: str
     bracket: str = ""
     rows: list[PanelRow] = field(default_factory=list)
@@ -99,16 +99,22 @@ class Advisor:
     def evaluate_item(self, item: Item, now: float | None = None) -> PanelModel:
         now = time.time() if now is None else now
         level = self.level
-        if level is None and not self.cfg.bracket:
+        if level is None:
+            # A pinned bracket still needs a level: rolls are judged against what can
+            # roll at that level.
             return PanelModel("no_level", "Level unknown - set level in config")
         bracket = self.bracket()
         if bracket is None:
             return PanelModel("no_level", f"No guide bracket for level {level}")
-        level = level if level is not None else (bracket.min_level or 1)
         slots = slots_for(item, bracket, self.gd)
         if not slots:
             return PanelModel("no_slot", "Not a slot this build uses")
         tag = bracket.name if bracket.min_level is None else f"{bracket.name} - from level {bracket.min_level}"
+        tag += f" | {self.character.name} {level}" if self.character else f" | level {level}"
+        if item.base is None:
+            # Newer than the data: say so instead of judging it on numbers we do not have.
+            message = "Base not in data - run update-data"
+            return PanelModel("no_base", message, tag, base=[message])
 
         # A paired slot the bracket lists only once is judged by its sibling's list.
         specs = {s: bracket.slots.get(s) or bracket.slots[slots[0]] for s in slots}
@@ -198,11 +204,16 @@ class Advisor:
 
     def _rows(self, new: SlotScore, old: SlotScore | None) -> list[PanelRow]:
         rows = []
-        for index, row in enumerate(new.rows):
+        # The two items can group the guide's list differently, so pair rows by stat.
+        worn = {r.key: r for r in old.rows} if old is not None else {}
+        for row in new.rows:
             if old is None:
                 rows.append(PanelRow(row.position, row.label, self._show(row), "", ""))
                 continue
-            other = old.rows[index]
+            other = worn.get(row.key)
+            if other is None:
+                rows.append(PanelRow(row.position, row.label, self._show(row), "?", "?"))
+                continue
             if not (row.evaluated and other.evaluated):
                 arrow = "?"
             elif row.norm > other.norm:

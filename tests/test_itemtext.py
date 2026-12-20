@@ -41,7 +41,10 @@ class ItemTextTest(unittest.TestCase):
             ("local_maximum_added_physical_damage", 11.0), ("local_minimum_added_fire_damage", 2.0),
             ("local_maximum_added_fire_damage", 5.0), ("local_attack_speed_+%", 10.0),
             ("base_mana_gained_on_enemy_death", 3.0)]))
-        self.assertEqual([m.affix for m in it.mods], [None] * len(it.mods))
+        # The plain copy does not say which side a mod is on; the mod data does.
+        sides = {m.stats[0][0]: m.affix for m in it.mods if m.kind == "explicit"}
+        self.assertEqual((sides["local_physical_damage_+%"], sides["local_attack_speed_+%"]), ("prefix", "suffix"))
+        self.assertIsNone(next(m for m in it.mods if m.kind == "rune").affix)
 
     def test_rune_mod_kind(self):
         it = parse_item(read("dagger_rare_plain.txt"), GD)

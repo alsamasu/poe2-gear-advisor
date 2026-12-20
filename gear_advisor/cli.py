@@ -1,10 +1,11 @@
 """Command line: import a guide, refresh game data, inspect state, replay a copied item."""
+import json
 import shutil
 import sys
 import time
 from pathlib import Path
 
-from . import config, gamedata, guide_maxroll, rules
+from . import character, config, gamedata, guide_maxroll, rules
 from .advisor import Advisor, PanelModel, label
 from .build import Build
 from .character import latest
@@ -13,6 +14,7 @@ USAGE = """usage: gear-advisor <command>
   import <maxroll-url>   import a build guide's stat priorities
   update-data            download the current game data snapshot
   status                 show character, bracket and recorded gear
+  use <character>        follow only this character in the game log
   eval <file|->          judge an item from its copied text
   mark <file|->          record an item's copied text as equipped
   run                    start the in-game panel"""
@@ -45,7 +47,7 @@ def load_advisor(cfg: config.Config) -> Advisor:
     build = Build.from_json(build_file.read_text())
     ruleset = rules.load(builds_dir() / f"{cfg.build}.rules.toml")
     return Advisor(cfg, gamedata.GameData.load(gamedata_dir()), build, ruleset,
-                   config.data_dir(), latest(log_path(cfg)))
+                   config.data_dir(), latest(log_path(cfg), cfg.character))
 
 
 def render(model: PanelModel) -> str:
@@ -76,6 +78,27 @@ def _set_build(build_id: str) -> None:
     path.write_text(existing + f'build = "{build_id}"\n')
 
 
+def _set_config(key: str, value: str) -> None:
+    """Set one string setting in the config file, keeping every other line."""
+    path = config.config_dir() / "config.toml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = path.read_text().splitlines() if path.is_file() else []
+    lines = [line for line in lines if line.split("=")[0].strip() != key]
+    lines.append(f"{key} = {json.dumps(value)}")
+    path.write_text("\n".join(lines) + "\n")
+    config.load(path)
+
+
+def cmd_use(cfg: config.Config, name: str) -> int:
+    seen = character.names(log_path(cfg))
+    if name not in seen:
+        print(f"No level-up for {name!r} in the game log. Seen: {', '.join(seen) or 'nobody'}", file=sys.stderr)
+        return 2
+    _set_config("character", name)
+    print(f"Following {name}. Other characters in the log are ignored.")
+    return 0
+
+
 def cmd_import(url: str, fetch) -> int:
     kwargs = {"fetch": fetch} if fetch else {}
     try:
@@ -103,6 +126,12 @@ def cmd_status(cfg: config.Config) -> int:
     who = adv.character
     print(f"Character: {who.name} ({who.cls}) level {who.level}" if who
           else f"Character: unknown (config level: {cfg.level})")
+    if not cfg.character:
+        seen = character.names(log_path(cfg))
+        if len(seen) > 1:
+            # The log also records other players levelling up nearby.
+            print(f"  The log names several characters ({', '.join(seen[:6])}).")
+            print("  Pin yours with: gear-advisor use <name>")
     print(f"Build: {adv.build.name}, guide dated {adv.build.date}")
     bracket = adv.bracket()
     print(f"Bracket: {bracket.name if bracket else 'none for this level'}")
@@ -141,6 +170,8 @@ def main(argv: list[str] | None = None, fetch=None) -> int:
             return 0
         if command == "status" and not args:
             return cmd_status(cfg)
+        if command == "use" and len(args) == 1:
+            return cmd_use(cfg, args[0])
         if command in ("eval", "mark") and len(args) == 1:
             adv = load_advisor(cfg)
             text = _read(args[0])

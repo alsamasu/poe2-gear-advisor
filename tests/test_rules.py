@@ -54,8 +54,8 @@ class RulesTest(unittest.TestCase):
         self.assertEqual(advice(one(["ranked_prefix:3"]), melee), [])
         self.assertEqual(advice(one(["ranked_prefix:4"]), melee), ["do it"])
 
-    def test_ranked_prefix_when_affix_unknown_counts_as_possible(self):
-        self.assertEqual(advice(one(["ranked_prefix:3"]), item("Simple Dagger", [mod(PHYS)])), ["do it"])
+    def test_ranked_prefix_needs_a_known_prefix(self):
+        self.assertEqual(advice(one(["ranked_prefix:3"]), item("Simple Dagger", [mod(PHYS)])), [])
 
     def test_ranked_prefix_ignores_runes_and_implicits(self):
         it = item("Simple Dagger", [mod(PHYS, kind="rune"), mod(PHYS, kind="implicit")])

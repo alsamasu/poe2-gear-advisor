@@ -23,8 +23,25 @@ def parse_line(line: str) -> Character | None:
     return Character(m["name"], m["cls"], int(m["level"])) if m else None
 
 
-def latest(log: Path) -> Character | None:
-    """Most recent level-up in the log, reading from the end because the file is large."""
+def names(log: Path) -> list[str]:
+    """Every character with a level-up in the log, most recently seen first. The log also
+    records other players in the same area, so this is a list to choose from."""
+    seen: dict[str, int] = {}
+    try:
+        with log.open("rb") as f:
+            for number, raw in enumerate(f):
+                if b"is now level" in raw:
+                    found = parse_line(raw.decode("utf-8", "replace"))
+                    if found:
+                        seen[found.name] = number
+    except OSError:
+        return []
+    return sorted(seen, key=seen.get, reverse=True)
+
+
+def latest(log: Path, name: str | None = None) -> Character | None:
+    """Most recent level-up in the log (of the named character, if given), reading from
+    the end because the file is large."""
     try:
         f = log.open("rb")
     except OSError:
@@ -42,7 +59,7 @@ def latest(log: Path) -> Character | None:
             tail = lines[0] if pos > 0 else b""
             for raw in reversed(lines[1:] if pos > 0 else lines):
                 found = parse_line(raw.decode("utf-8", "replace"))
-                if found:
+                if found and (name is None or found.name == name):
                     return found
     return None
 
@@ -50,8 +67,9 @@ def latest(log: Path) -> Character | None:
 class LogTail:
     """Follows the log from its current end and reports new level-ups."""
 
-    def __init__(self, log: Path):
+    def __init__(self, log: Path, name: str | None = None):
         self.log = log
+        self.name = name   # when set, other characters' level-ups are ignored
         self._inode, self._offset = self._stat()
         self._pending = b""
 
@@ -78,5 +96,7 @@ class LogTail:
         *lines, self._pending = data.split(b"\n")
         found = None
         for raw in lines:
-            found = parse_line(raw.decode("utf-8", "replace")) or found
+            seen = parse_line(raw.decode("utf-8", "replace"))
+            if seen and (self.name is None or seen.name == self.name):
+                found = seen
         return found

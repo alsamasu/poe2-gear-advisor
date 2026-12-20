@@ -55,7 +55,8 @@ class AdvisorTest(unittest.TestCase):
         self.assertEqual((m.state, m.headline), ("no_level", "Level unknown - set level in config"))
 
     def test_level_from_config_when_log_has_none(self):
-        self.assertEqual(self.make(None, level=12).evaluate_item(jacket(10), 0).bracket, "Level 10+ - from level 10")
+        self.assertEqual(self.make(None, level=12).evaluate_item(jacket(10), 0).bracket,
+                         "Level 10+ - from level 10 | level 12")
 
     def test_no_bracket_for_level(self):
         m = self.make(Character("mcrphase", "Shadow", 3)).evaluate_item(jacket(10), 0)
@@ -63,7 +64,7 @@ class AdvisorTest(unittest.TestCase):
 
     def test_pinned_bracket(self):
         m = self.make(ME, bracket="Set 1").evaluate_item(jacket(10), 0)
-        self.assertEqual(m.bracket, "Set 1")
+        self.assertEqual(m.bracket, "Set 1 | mcrphase 12")
 
     def test_no_slot(self):
         m = self.see(item("Crude Bow"))
@@ -86,7 +87,7 @@ class AdvisorTest(unittest.TestCase):
         self.wear(belt(10), "Belt")
         m = self.see(belt(20))
         self.assertEqual((m.state, m.headline, m.bracket),
-                         ("verdict", "UPGRADE +100% vs equipped", "Level 10+ - from level 10"))
+                         ("verdict", "UPGRADE +100% vs equipped", "Level 10+ - from level 10 | mcrphase 12"))
         self.assertEqual((m.rows[0].position, m.rows[0].new, m.rows[0].old, m.rows[0].arrow), (1, "20", "10", "^"))
         self.assertIsNone(m.alt)
 
@@ -135,7 +136,7 @@ class AdvisorTest(unittest.TestCase):
         m = adv.evaluate_item(ring(4, "Mid"), 2.0)
         self.assertEqual(m.alt.split(":")[0], "Ring 2")
         self.assertIn("Priorities borrowed from Level 10+", m.extra)
-        self.assertEqual(m.bracket, "Level 5+ - from level 5")
+        self.assertEqual(m.bracket, "Level 5+ - from level 5 | mcrphase 7")
 
     def test_partial(self):
         self.wear(belt(10), "Belt")
@@ -164,6 +165,12 @@ class AdvisorTest(unittest.TestCase):
         self.assertEqual(len(m.craft), 1)
         self.assertIn("Regal", m.craft[0])
         self.assertIn("physical is best", m.note)
+
+    def test_no_regal_advice_for_a_magic_dagger_with_only_a_suffix(self):
+        self.adv.mark_equipped((SYNTH / "dagger_clean_magic.txt").read_text(), 5.0)
+        raw = (SYNTH / "dagger_clean_magic.txt").read_text().replace("45% increased Physical Damage\n", "")
+        m = self.adv.evaluate(raw, 10.0)
+        self.assertFalse(any("Regal" in c for c in m.craft))
 
     def test_as_worn_line_when_quality_or_runes_differ(self):
         worn = item("Simple Dagger", [mod({"local_physical_damage_+%": 40}), mod({"local_physical_damage_+%": 16}, kind="rune")],
@@ -241,6 +248,32 @@ class AdvisorTest(unittest.TestCase):
         self.assertEqual(m.rows[0].label, "Physical DPS")
         self.assertEqual(m.base[0], "Simple Dagger (10) beats your Crone Knife (5)")
         self.assertEqual(m.alt, "Off hand: nothing recorded")
+
+    def test_base_missing_from_data_asks_for_an_update(self):
+        self.adv.mark_equipped((SYNTH / "dagger_clean_magic.txt").read_text(), 5.0)
+        raw = (SYNTH / "dagger_rare_plain.txt").read_text().replace("Simple Dagger", "Zzz Dagger")
+        m = self.adv.evaluate(raw, 10.0)
+        self.assertEqual((m.state, m.headline), ("no_base", "Base not in data - run update-data"))
+        self.assertEqual(m.base, ["Base not in data - run update-data"])
+        self.assertFalse(any(w in m.headline for w in ("UPGRADE", "WORSE", "SIDEGRADE", "Replace")))
+
+    def test_pinned_bracket_without_a_level_gives_no_verdict(self):
+        m = self.make(None, bracket="Set 1").evaluate_item(belt(20), 0)
+        self.assertEqual((m.state, m.headline), ("no_level", "Level unknown - set level in config"))
+
+    def test_rows_pair_by_stat_not_by_position_in_the_list(self):
+        from gear_advisor.scoring import Row, SlotScore
+        new = SlotScore([Row("Physical DPS", 1, 1.0, 63.4, 0.9, True, "pdps"),
+                         Row("Crit chance", 5, 0.3, 15.0, 0.5, True, "crit")], 1.0, False, [], [])
+        old = SlotScore([Row("# increased Physical Damage", 1, 1.0, 45.0, None, False, "local_physical_damage_+%"),
+                         Row("Crit chance", 5, 0.3, 17.0, 0.6, True, "crit")], 1.0, True, [], [])
+        rows = self.adv._rows(new, old)
+        self.assertEqual((rows[0].label, rows[0].new, rows[0].old, rows[0].arrow), ("Physical DPS", "63.4", "?", "?"))
+        self.assertEqual((rows[1].old, rows[1].arrow), ("17.0%", "v"))
+
+    def test_panel_names_the_character_and_level(self):
+        self.wear(belt(10), "Belt")
+        self.assertEqual(self.see(belt(20)).bracket, "Level 10+ - from level 10 | mcrphase 12")
 
     def test_unique_with_unknown_mod_is_scored_and_partial(self):
         self.wear(item("Iron Ring"), "Ring")

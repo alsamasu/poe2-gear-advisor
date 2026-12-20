@@ -29,8 +29,12 @@ class SlotsForTest(unittest.TestCase):
     def test_class_the_build_does_not_use(self):
         self.assertEqual(slots_for(item("Crude Bow"), L10, GD), [])
 
-    def test_unknown_base(self):
-        self.assertEqual(slots_for(item("Zzz Dagger"), L10, GD), [])
+    def test_unknown_base_falls_back_to_the_copied_class_name(self):
+        unknown = item("Zzz Dagger")
+        unknown.item_class = "Daggers"
+        self.assertEqual(slots_for(unknown, L10, GD), ["Weapon", "Offhand"])
+        unknown.item_class = "Thingies"
+        self.assertEqual(slots_for(unknown, L10, GD), [])
 
 
 class EquippedStoreTest(unittest.TestCase):

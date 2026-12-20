@@ -50,6 +50,19 @@ echo "equipped_files $(ls "$W/data/poe2-gear-advisor/equipped" 2>/dev/null | wc 
 sleep 2.2
 echo "mark_panel_after_timeout $(shown)"
 
+# Ctrl stays down while the mark key is tapped twice: the second tap moves the item on.
+sleep 2.5; : > "$W/game.log"
+xdotool keydown ctrl; xdotool key grave; sleep 0.7; xdotool key grave; sleep 0.5; xdotool keyup ctrl; sleep 0.4
+echo "double_mark_chords $(grep -c 'key c ctrl=1 alt=1' "$W/game.log")"
+echo "double_mark_slots $(python3 -c "import json,sys,glob; print(','.join(sorted(json.load(open(glob.glob(sys.argv[1]+'/*.json')[0])))))" "$W/data/poe2-gear-advisor/equipped")"
+
+# The mark key held down long enough to auto-repeat is still one press.
+sleep 2.5; : > "$W/game.log"
+# (A press of a key that is already down is how the X server reports auto-repeat.)
+xdotool keydown ctrl; xdotool keydown grave; sleep 0.4; xdotool keydown grave; sleep 0.4; xdotool keydown grave; sleep 0.4
+xdotool keyup grave; xdotool keyup ctrl; sleep 0.4
+echo "long_mark_chords $(grep -c 'key c ctrl=1 alt=1' "$W/game.log")"
+
 # Focus leaves the game: the hotkey is an ordinary key again.
 xprop -root -f _NET_ACTIVE_WINDOW 32x -set _NET_ACTIVE_WINDOW 0x0
 sleep 0.4; : > "$W/game.log"
