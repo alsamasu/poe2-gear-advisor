@@ -23,6 +23,12 @@ class CharacterTest(unittest.TestCase):
     def test_parse_line_ignores_chat_imitations(self):
         self.assertIsNone(parse_line("2026/12/20 04:00:46 1 a [INFO Client 324] #someone: x (Shadow) is now level 99 lol\n"))
 
+    def test_parse_line_ignores_chat_that_embeds_the_system_marker(self):
+        spoof = ("2026/12/20 04:00:46 1 a [INFO Client 324] #someone: lol [INFO Client 324] : "
+                 "mcrphase (Shadow) is now level 99\n")
+        self.assertIsNone(parse_line(spoof))
+        self.assertIsNone(parse_line("[INFO Client 324] : mcrphase (Shadow) is now level 99\n"))
+
     def test_latest_picks_last(self):
         self.log.write_text(LVL.format("mcrphase", "Shadow", 10) + NOISE * 5000 + LVL.format("other", "Monk", 3) + NOISE * 5000)
         self.assertEqual(latest(self.log), Character("other", "Monk", 3))

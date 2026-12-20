@@ -4,8 +4,10 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-# The "] : " after the log tag marks a system line; chat lines carry a channel prefix instead.
-_LEVEL = re.compile(r"\] : (?P<name>\S+) \((?P<cls>[^)]+)\) is now level (?P<level>\d+)\s*$")
+# A system line: timestamp, two counters, the log tag, then " : ". Matching the whole header
+# from the start of the line keeps a chat message from imitating a level-up.
+_LEVEL = re.compile(r"\d{4}/\d\d/\d\d \d\d:\d\d:\d\d \d+ [0-9a-f]+ \[[A-Z]+ Client \d+\] : "
+                    r"(?P<name>\S+) \((?P<cls>[^)]+)\) is now level (?P<level>\d+)\s*$")
 _CHUNK = 1 << 16
 
 
@@ -17,7 +19,7 @@ class Character:
 
 
 def parse_line(line: str) -> Character | None:
-    m = _LEVEL.search(line)
+    m = _LEVEL.match(line)
     return Character(m["name"], m["cls"], int(m["level"])) if m else None
 
 
