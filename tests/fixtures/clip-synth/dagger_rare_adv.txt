@@ -1,0 +1,29 @@
+Item Class: Daggers
+Rarity: Rare
+Doom Fang
+Simple Dagger
+--------
+Quality: +20% (augmented)
+Physical Damage: 26-52 (augmented)
+Fire Damage: 2-5 (augmented)
+Critical Hit Chance: 15.00%
+Attacks per Second: 2.09 (augmented)
+--------
+Requires: Level 10, 15 Dex, 11 Int
+--------
+Sockets: S
+--------
+Item Level: 12
+--------
+16% increased Physical Damage (rune)
+--------
+{ Prefix Modifier "Serrated" (Tier: 2) - Damage, Physical, Attack }
+64(50-64)% increased Physical Damage
+{ Prefix Modifier "Polished" (Tier: 2) - Damage, Physical, Attack }
+Adds 6(4-6) to 11(7-11) Physical Damage
+{ Prefix Modifier "Heated" (Tier: 1) - Damage, Elemental, Fire, Attack }
+Adds 2(1-2) to 5(3-5) Fire Damage
+{ Suffix Modifier "of Skill" (Tier: 2) - Attack, Speed }
+10(8-10)% increased Attack Speed
+{ Suffix Modifier "of Absorption" (Tier: 1) - Mana }
+Gain 3(2-3) Mana per enemy killed

@@ -1,0 +1,16 @@
+Item Class: Body Armours
+Rarity: Rare
+Gale Shroud
+Waxed Jacket
+--------
+Evasion Rating: 74 (augmented)
+Energy Shield: 35 (augmented)
+--------
+Requires: Level 11, 13 Dex, 13 Int
+--------
+Item Level: 14
+--------
+40% increased Evasion and Energy Shield
++35 to maximum Life
++18% to Fire Resistance
++12% to Cold Resistance

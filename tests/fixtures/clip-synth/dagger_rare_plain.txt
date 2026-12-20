@@ -1,0 +1,24 @@
+Item Class: Daggers
+Rarity: Rare
+Doom Fang
+Simple Dagger
+--------
+Quality: +20% (augmented)
+Physical Damage: 26-52 (augmented)
+Fire Damage: 2-5 (augmented)
+Critical Hit Chance: 15.00%
+Attacks per Second: 2.09 (augmented)
+--------
+Requires: Level 10, 15 Dex, 11 Int
+--------
+Sockets: S
+--------
+Item Level: 12
+--------
+16% increased Physical Damage (rune)
+--------
+64% increased Physical Damage
+Adds 6 to 11 Physical Damage
+Adds 2 to 5 Fire Damage
+10% increased Attack Speed
+Gain 3 Mana per enemy killed

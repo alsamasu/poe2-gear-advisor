@@ -1,0 +1,15 @@
+Item Class: Rings
+Rarity: Unique
+Blackheart
+Iron Ring
+--------
+Requires: Level 1
+--------
+Item Level: 10
+--------
+Adds 1 to 4 Physical Damage to Attacks (implicit)
+--------
++25 to maximum Life
+Grants a pony
+--------
+Fear is highly infectious.

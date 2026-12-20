@@ -1,0 +1,9 @@
+Item Class: Rings
+Rarity: Normal
+Iron Ring
+--------
+Requires: Level 1
+--------
+Item Level: 8
+--------
+Adds 1 to 4 Physical Damage to Attacks (implicit)
