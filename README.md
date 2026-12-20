@@ -12,7 +12,7 @@ change game memory or game files. One press of the key sends exactly one copy ke
 
     python3 -m gear_advisor run
 
-or enable the service under "Start with the desktop" and never type that again. It
+or set it up under "Start and stop with the game" and never type that again. It
 downloads the game data it needs on first start and sits idle until the game has focus.
 
 It works out by itself:
@@ -91,11 +91,17 @@ to see the same verdict offline. `mark item.txt` records an item as equipped the
 "(partial)" in a verdict means part of the item or the guide's list could not be judged;
 the panel lists what.
 
-## Start with the desktop
+## Start and stop with the game
 
     mkdir -p ~/.config/systemd/user
-    cp dist/poe2-gear-advisor.service ~/.config/systemd/user/
-    systemctl --user enable --now poe2-gear-advisor
+    cp dist/poe2-gear-advisor.service dist/poe2-gear-advisor.path ~/.config/systemd/user/
+    systemctl --user daemon-reload
+    systemctl --user enable --now poe2-gear-advisor.path
+
+Nothing of the tool runs while the game is closed: systemd watches the game's log file,
+starts the tool when the game writes to it, and the tool leaves within a few seconds of
+the game window closing. The path in the `.path` file must point at your game's
+`logs/Client.txt`.
 
 ## Tests
 

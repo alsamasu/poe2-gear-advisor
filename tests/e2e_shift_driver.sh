@@ -8,7 +8,7 @@ cd "$P" || exit 1
 export GDK_BACKEND=x11 PYTHONPATH="$P" FAKE_GAME_COPY=ctrl_noshift
 python3 tests/fake_game.py "$W/item.txt" "$W/game.log" &
 GAME=$!
-python3 -m gear_advisor run > "$W/app.log" 2>&1 &
+python3 -m gear_advisor run --with-game > "$W/app.log" 2>&1 &
 APP=$!
 shown() { [ -n "$(xdotool search --onlyvisible --name '^poe2-gear-advisor$' 2>/dev/null | head -1)" ] && echo yes || echo no; }
 chords() { grep -c -i 'key c ctrl=1' "$W/game.log"; }
@@ -65,8 +65,11 @@ xdotool mousemove $((X + WIDTH - HEIGHT * 370 / 600 + 20)) $((Y + HEIGHT * 30 / 
 xdotool keydown shift; sleep 0.9; xdotool keyup shift; sleep 0.3
 echo "worn_then_left $(slots)"
 
-kill -TERM $APP 2>/dev/null; sleep 0.5
+# Started alongside the game, it leaves when the game does.
+kill -0 $APP 2>/dev/null && echo "alive_with_game yes" || echo "alive_with_game no"
+kill $GAME 2>/dev/null
+for i in $(seq 1 24); do kill -0 $APP 2>/dev/null || break; sleep 0.5; done
 kill -0 $APP 2>/dev/null && echo "app_exit hung" || echo "app_exit clean"
 echo "tracebacks $(grep -c Traceback "$W/app.log")"
-kill $GAME 2>/dev/null
+kill $APP 2>/dev/null
 exit 0

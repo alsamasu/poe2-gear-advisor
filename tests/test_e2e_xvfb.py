@@ -153,6 +153,10 @@ class ShiftTriggerTest(unittest.TestCase):
         self.check("worn_slots", "Offhand")
         self.check("worn_then_left", "Offhand,Weapon")
 
+    def test_runs_while_the_game_runs_and_leaves_with_it(self):
+        self.check("alive_with_game", "yes")
+        self.check("app_exit", "clean")
+
     def test_not_focused_means_no_keystroke(self):
         self.check("unfocused_chords", "0")
 

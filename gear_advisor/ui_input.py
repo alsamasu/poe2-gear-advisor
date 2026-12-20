@@ -353,6 +353,26 @@ class Input:
         finally:
             self._copying = False
 
+    def game_running(self) -> bool:
+        """True while any window of the game exists, focused or not."""
+        try:
+            listed = self._root.get_full_property(self._d.intern_atom("_NET_CLIENT_LIST"), X.AnyPropertyType)
+            if listed and len(listed.value):
+                windows = [self._d.create_resource_object("window", w) for w in listed.value]
+            else:
+                # No window manager list: look at the top-level windows directly.
+                windows = self._root.query_tree().children
+        except Exception:
+            return True   # a failed lookup must not be read as "the game closed"
+        for window in windows:
+            try:
+                cls = window.get_wm_class()
+            except Exception:
+                continue
+            if cls and any(GAME_CLASS in part for part in cls):
+                return True
+        return False
+
     @property
     def passive(self) -> bool:
         return self._passive

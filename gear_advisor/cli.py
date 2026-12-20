@@ -17,7 +17,7 @@ USAGE = """usage: gear-advisor <command>
   use <character>        follow only this character in the game log
   eval <file|->          judge an item from its copied text
   mark <file|->          record an item's copied text as equipped
-  run                    start the in-game panel"""
+  run [--with-game]      start the in-game panel; with the flag, leave when the game closes"""
 
 PROJECT_BUILDS = Path(__file__).resolve().parent.parent / "builds"
 
@@ -178,9 +178,9 @@ def main(argv: list[str] | None = None, fetch=None) -> int:
             model = adv.evaluate(text) if command == "eval" else adv.mark_equipped(text)
             print(render(model))
             return 0
-        if command == "run" and not args:
+        if command == "run" and args in ([], ["--with-game"]):
             from . import app
-            return app.main(cfg)
+            return app.main(cfg, with_game=bool(args))
     except Setup as exc:
         print(exc, file=sys.stderr)
         return 2

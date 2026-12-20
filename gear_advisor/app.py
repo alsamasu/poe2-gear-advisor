@@ -16,11 +16,17 @@ _MARK_SHOWN_MS = 2000
 _NOTICE_SHOWN_MS = 5000
 _CLIPBOARD_SHOWN_MS = 6000
 _LOG_POLL_S = 2
+_GAME_POLL_S = 3
+_GONE_CHECKS = 2      # the game window missing this many checks in a row: it has closed
+_NEVER_CHECKS = 60    # no game window at all for three minutes after being started
 
 
 class App:
-    def __init__(self, cfg: config.Config):
+    def __init__(self, cfg: config.Config, with_game: bool = False):
         self.cfg = cfg
+        self._with_game = with_game
+        self._game_seen = False
+        self._game_missing = 0
         if not all((cli.gamedata_dir() / name).is_file() for name in gamedata.FILES):
             print("poe2-gear-advisor: downloading game data", file=sys.stderr, flush=True)
             gamedata.update_data(cli.gamedata_dir())
@@ -165,9 +171,23 @@ class App:
                 self._announce(note)
         return True
 
+    def watch_game(self) -> bool:
+        """Leave once the game has gone, or if it never appears."""
+        if self.input.game_running():
+            self._game_seen, self._game_missing = True, 0
+            return True
+        self._game_missing += 1
+        if self._game_missing >= (_GONE_CHECKS if self._game_seen else _NEVER_CHECKS):
+            print("poe2-gear-advisor: the game is not running, leaving", file=sys.stderr, flush=True)
+            Gtk.main_quit()
+            return False
+        return True
+
     def run(self) -> int:
         self.input.start()
         GLib.timeout_add_seconds(_LOG_POLL_S, self.poll_log)
+        if self._with_game:
+            GLib.timeout_add_seconds(_GAME_POLL_S, self.watch_game)
         for sig in (signal.SIGINT, signal.SIGTERM):
             GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, sig, self._quit)
         print(f"poe2-gear-advisor running: {self.session.describe()}", file=sys.stderr, flush=True)
@@ -180,5 +200,5 @@ class App:
         return False
 
 
-def main(cfg: config.Config) -> int:
-    return App(cfg).run()
+def main(cfg: config.Config, with_game: bool = False) -> int:
+    return App(cfg, with_game).run()

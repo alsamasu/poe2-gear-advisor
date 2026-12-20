@@ -1,0 +1,9 @@
+[Unit]
+Description=Start the Path of Exile 2 gear advisor when the game writes to its log
+
+[Path]
+PathModified=/mnt/SolidBank/Games/Steam/steamapps/common/Path of Exile 2/logs/Client.txt
+Unit=poe2-gear-advisor.service
+
+[Install]
+WantedBy=default.target
