@@ -22,11 +22,13 @@ class Node:
 
 class Tree:
     def __init__(self, nodes: list[Node], places: dict[int, tuple[float, float]] | None = None,
-                 links: dict[int, set[int]] | None = None):
+                 links: dict[int, set[int]] | None = None,
+                 rings: dict[int, tuple[int, int, float, float, float]] | None = None):
         self._by_hash = {n.hash: n for n in nodes}
         self._by_id = {n.id: n for n in nodes}
         self._places = places or {}
         self._links = links or {}
+        self._rings = rings or {}     # node -> (group, ring, centre x, centre y, radius)
 
     @classmethod
     def load(cls, path: Path) -> "Tree | None":
@@ -38,7 +40,8 @@ class Tree:
         radii, per_orbit = data.get("orbit_radii") or [], data.get("skills_per_orbit") or []
         places: dict[int, tuple[float, float]] = {}
         links: dict[int, set[int]] = {}
-        for group in data.get("groups") or []:
+        rings: dict[int, tuple[int, int, float, float, float]] = {}
+        for index, group in enumerate(data.get("groups") or []):
             for p in group.get("passives") or []:
                 orbit = p.get("radius", 0)
                 if orbit < len(radii) and orbit < len(per_orbit) and per_orbit[orbit]:
@@ -46,12 +49,21 @@ class Tree:
                     angle = 2 * math.pi * p.get("position_clockwise", 0) / per_orbit[orbit]
                     places[p["hash"]] = (float(group["x"] + radii[orbit] * math.sin(angle)),
                                          float(group["y"] - radii[orbit] * math.cos(angle)))
+                    rings[p["hash"]] = (index, orbit, float(group["x"]), float(group["y"]), float(radii[orbit]))
                 for other in p.get("connections") or []:
                     links.setdefault(p["hash"], set()).add(other)
                     links.setdefault(other, set()).add(p["hash"])
         return cls([Node(int(v["hash"]), v["id"], v.get("name") or v["id"],
                          bool(v.get("is_notable") or v.get("is_keystone"))) for v in raw.values()],
-                   places, links)
+                   places, links, rings)
+
+    def arc(self, a: int, b: int) -> tuple[float, float, float] | None:
+        """(centre x, centre y, radius) when two nodes sit on the same ring of one group:
+        the game draws their link along the ring. None for a straight link."""
+        first, second = self._rings.get(a), self._rings.get(b)
+        if first and second and first[:2] == second[:2] and first[4] > 0:
+            return first[2:]
+        return None
 
     def pos(self, number: int) -> tuple[float, float] | None:
         return self._places.get(number)

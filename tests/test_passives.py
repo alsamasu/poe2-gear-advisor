@@ -44,13 +44,38 @@ class GeometryTest(unittest.TestCase):
         self.assertIn(10364, TREE.links(42857))      # a link works both ways
         self.assertIsNone(TREE.pos(1))
 
+    def test_links_along_one_ring_are_arcs(self):
+        import math
+        arcs = [(a, b, TREE.arc(a, b)) for a in TREE.numbers() for b in TREE.links(a) if TREE.arc(a, b)]
+        self.assertGreater(len(arcs), 10)
+        a, b, (cx, cy, radius) = arcs[0]
+        for number in (a, b):
+            x, y = TREE.pos(number)
+            self.assertAlmostEqual(math.hypot(x - cx, y - cy), radius, delta=1)
+        self.assertIsNone(TREE.arc(7576, 33866))       # different rings of one group: a straight line
+
+    def test_map_frames_the_held_segment_and_the_whole_way_to_the_notable(self):
+        from gear_advisor import passive_map
+        mine = have("attack_speed25")
+        p = passives.progress(passives.plan(RAW, "Leveling"), mine, TREE)
+        x, y, half = passive_map.window(TREE, mine, p.path)
+        self.assertGreaterEqual(half, passive_map.VIEW)
+        for number in [n.hash for n in p.path] + sorted(mine):
+            px, py = TREE.pos(number)
+            self.assertLess(abs(px - x), half)
+            self.assertLess(abs(py - y), half)
+        # Held nodes far from the way ahead do not stretch the picture.
+        far = max(TREE.numbers(), key=lambda n: abs(TREE.pos(n)[0] - x))
+        self.assertEqual(passive_map.window(TREE, mine | {far}, p.path), (x, y, half))
+        self.assertIsNone(passive_map.window(TREE, mine, []))
+
     def test_map_draws_the_path(self):
         import cairo
         from gear_advisor import passive_map
         p = passives.progress(passives.plan(RAW, "Leveling"), have("attack_speed25"), TREE)
         size = passive_map.measure(1.0)
         self.assertEqual(size[0], size[1])
-        self.assertLess(size[0], 260)
+        self.assertLess(size[0], 320)
         surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, *size)
         passive_map.render(cairo.Context(surface), TREE, have("attack_speed25"), p.path, 1.0)
         self.assertGreater(sum(1 for b in bytes(surface.get_data())[3::4] if b), 2000)

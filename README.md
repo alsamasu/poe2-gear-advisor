@@ -55,8 +55,10 @@ The game log names every passive you take or refund. The tool follows that again
 guide's passive tree. Nothing opens by itself for this: open the menu and a box at the top
 of the game window says what the guide takes next and which notable it leads to. The menu
 shows the count, the next steps, and anything off the guide.
-Under that line a small map shows the way from what you hold (gold) to the next notable
-(the large green ring), with the next pick marked by a solid centre. A node that offers a
+Under that line a small map shows the step the way the guide does: what you hold in
+gold, the way to the next notable in blue (the large blue dot), and the next pick in a
+white ring. Attribute nodes on the way are red, green or blue for Strength, Dexterity or
+Intelligence. A node that offers a
 choice of attribute is named with the attribute the guide takes there. Where the guide
 stores no choice for a node, the attribute comes from what the guide's gems require.
 The log does not say whose a passive is, so it is credited to your character that levelled last.
