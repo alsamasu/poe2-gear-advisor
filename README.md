@@ -45,7 +45,8 @@ keystroke, and it never presses or releases a key you are holding.
 Pressing the game's copy key yourself over an item shows the panel too, with nothing sent
 by the tool at all.
 
-When a level-up puts a stronger base within reach of something you wear, a one-line box
+When a level-up puts a base within reach that, with nothing on it, already beats a piece
+you wear as it is (its modifiers and quality counted), a one-line box
 appears at the top of the game window for ten seconds ("Level 16 - Gamble: Bow - ..."),
 and once more the next time you enter a town. Where the guide wears a different armour
 type than you do, the tip is for the guide's type. The same list is in the menu.

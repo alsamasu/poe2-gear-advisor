@@ -67,7 +67,10 @@ xdotool mousemove $((X + WIDTH - HEIGHT * 370 / 600 + 20)) $((Y + HEIGHT * 30 / 
 xdotool keydown shift; sleep 0.9; xdotool keyup shift; sleep 0.3
 echo "worn_then_left $(slots)"
 
-# Levelling from 12 to 20 puts a better dagger base within reach: a small box at the top.
+# A plainer dagger is worn in the main hand; levelling from 12 to 20 then puts a base
+# within reach that beats it even bare: a small box at the top.
+sed -e 's/^Physical Damage: .*/Physical Damage: 6-14/' -e '/^Elemental Damage:/d' -e '/^Fire Damage:/d' "$W/item.orig" > "$W/item.txt"
+xdotool keydown shift; sleep 0.9; xdotool keyup shift; sleep 0.3
 notice() { xdotool search --onlyvisible --name '^poe2-gear-advisor-notice$' 2>/dev/null | head -1; }
 echo "notice_before $([ -n "$(notice)" ] && echo yes || echo no)"
 printf '2026/12/20 05:00:00 1 ab [INFO Client 324] : mcrphase (Shadow) is now level 20\n' >> "$W/logs/Client.txt"

@@ -32,10 +32,10 @@ class TipsTest(unittest.TestCase):
     def test_the_guides_armour_type_wins_over_the_one_worn(self):
         worn = {"BodyArmour": item("Pathfinder Coat")}                 # dexterity armour
         wanted = {"BodyArmour": GD.base_by_name("Marabout Garb")}      # the guide: dexterity/intelligence
-        found = gamble.tips(worn, 12, GD, wanted)
-        best = GD.best_base(wanted["BodyArmour"], 12)
-        self.assertEqual(found, [Tip("BodyArmour", "Body Armour", best.name, best.drop_level, "Pathfinder Coat", True)])
-        self.assertEqual(best.drop_level, 11)
+        self.assertEqual(gamble.tips(worn, 16, GD, wanted),
+                         [Tip("BodyArmour", "Body Armour", "Marabout Garb", 16, "Pathfinder Coat", True)])
+        # At 12 the guide's type has nothing that beats the coat worn.
+        self.assertEqual(gamble.tips(worn, 12, GD, wanted), [])
 
     def test_guide_type_not_yet_within_reach_falls_back_to_the_worn_type(self):
         worn = {"Boots": item("Rawhide Boots")}
@@ -45,6 +45,26 @@ class TipsTest(unittest.TestCase):
     def test_guide_base_of_the_worn_type_changes_nothing(self):
         wanted = {"Weapon": GD.base_by_name("Moon Dagger")}
         self.assertEqual(gamble.tips(KNIFE, 12, GD, wanted), [SIMPLE])
+
+    def test_the_worn_pieces_own_numbers_count_not_its_bare_base(self):
+        # A Pathfinder Coat is 96 evasion bare; this one has 119 with its modifiers.
+        worn = {"BodyArmour": item("Pathfinder Coat", properties={"evasion": 119})}
+        wanted = {"BodyArmour": GD.base_by_name("Marabout Garb")}
+        self.assertEqual(gamble.tips(worn, 16, GD, wanted), [])           # Marabout Garb is 101 bare
+        self.assertEqual([t.base for t in gamble.tips(worn, 28, GD, wanted)], ["Wayfarer Jacket"])   # 155 bare
+        # A bare Shrouded Vest, the same type at level 16, does beat it.
+        self.assertEqual([t.base for t in gamble.tips(worn, 16, GD)], ["Shrouded Vest"])
+        self.assertEqual(gamble.tips(worn, 15, GD), [])
+
+    def test_a_weapons_own_damage_counts_including_added_elements(self):
+        strong = {"physical_damage_min": 10, "physical_damage_max": 20, "attacks_per_second": 1.8}   # 27 a second
+        self.assertEqual(gamble.tips({"Weapon": item("Crone Knife", properties=strong)}, 20, GD), [])
+        cold = {"physical_damage_min": 6, "physical_damage_max": 13, "cold_damage_min": 5, "cold_damage_max": 10,
+                "attacks_per_second": 1.8}                                                          # 30.6 a second
+        self.assertEqual(gamble.tips({"Weapon": item("Crone Knife", properties=cold)}, 20, GD), [])
+        weak = {"physical_damage_min": 6, "physical_damage_max": 13, "attacks_per_second": 1.8}     # 17.1 a second
+        self.assertEqual([t.base for t in gamble.tips({"Weapon": item("Crone Knife", properties=weak)}, 20, GD)],
+                         ["Moon Dagger"])
 
     def test_fresh_is_only_what_this_level_up_unlocked(self):
         self.assertEqual(gamble.fresh(KNIFE, 9, 10, GD), [SIMPLE])

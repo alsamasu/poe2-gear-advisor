@@ -18,11 +18,22 @@ class Tip:
     guide: bool = False   # the base is of the guide's armour type, not the type worn
 
 
+def worn_power(item: Item, gd: GameData) -> float:
+    """What the worn piece actually gives, modifiers and quality included: its displayed
+    defences, or for a weapon its damage a second of every type. Never less than its bare base."""
+    p = item.properties
+    bare = gd.base_power(item.base)
+    if item.base.properties.get("attack_time"):
+        hit = sum(v for k, v in p.items() if k.endswith(("_damage_min", "_damage_max"))) / 2
+        return max(bare, hit * p.get("attacks_per_second", 0))
+    return max(bare, sum(p.get(k, 0) for k in ("armour", "evasion", "energy_shield")))
+
+
 def tips(worn: dict[str, Item], level: int, gd: GameData,
          wanted: dict[str, Base] | None = None) -> list[Tip]:
-    """One tip per kind of item where a stronger base than the worn one exists at this level.
-    wanted: the guide's base per slot. Where the guide wears a different armour type than
-    the player does, the tip is for the guide's type."""
+    """One tip per kind of item where a base exists at this level that, with nothing on it,
+    already beats the worn piece as it is. wanted: the guide's base per slot. Where the guide
+    wears a different armour type than the player does, the tip is for the guide's type."""
     out, seen = [], set()
     for slot, item in worn.items():
         if item.base is None:
@@ -35,8 +46,8 @@ def tips(worn: dict[str, Item], level: int, gd: GameData,
                 best, switch = other, True
         if best is None:
             best = gd.best_base(item.base, level)
-            if gd.base_power(best) <= gd.base_power(item.base):
-                continue
+        if gd.base_power(best) <= worn_power(item, gd):
+            continue
         if best.id in seen:
             continue
         seen.add(best.id)
