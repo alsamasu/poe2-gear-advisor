@@ -396,3 +396,18 @@ gambling for a new piece, shown as a very small box at the top of the screen.
 - Not known to the tool: gold, the act's gamble allowance, and how the gambler chooses the
   base. The tip assumes a base can be gambled once the character's level reaches the
   base's level; unverified.
+
+## Addition 2026-12-20: passive tree against the guide
+
+Asked for by the player. The game log records every passive allocated or refunded by node
+id; the guide's saved page holds its tree as an ordered list of node numbers per profile;
+the published passive tree data links the two.
+
+- Shown in the small top box when a passive is taken ("Passives 16/79 - next: X (toward
+  notable Y)", or "Not in the guide's tree: X"), and at a level-up when there is no gamble
+  tip. The menu lists the count, the next steps, the next ascendancy node, refunds and
+  nodes off the guide.
+- Ascendancy nodes are a separate track: the guide lists them in between, but passive points
+  do not buy them.
+- The log has no character on passive lines: they go to the own character that levelled last.
+- Skill gems were asked for and then dropped by the player the same day.

@@ -11,6 +11,8 @@ _AREA = re.compile(r"\d{4}/\d\d/\d\d \d\d:\d\d:\d\d \d+ [0-9a-f]+ \[[A-Z]+ Clien
                    r"(?P<name>\S+) has (?:joined|left) the area\.?\s*$")
 _ENTER = re.compile(r"\d{4}/\d\d/\d\d \d\d:\d\d:\d\d \d+ [0-9a-f]+ \[[A-Z]+ Client \d+\] "
                     r'Generating level \d+ area "(?P<id>[^"]+)"')
+_PASSIVE = re.compile(r"\d{4}/\d\d/\d\d \d\d:\d\d:\d\d \d+ [0-9a-f]+ \[[A-Z]+ Client \d+\] "
+                      r"Successfully (?P<un>un)?allocated passive skill id: (?P<id>[^,\s]+),")
 
 
 @dataclass(frozen=True)
@@ -36,6 +38,36 @@ def parse_area(line: str) -> str | None:
     """The id of the area in an "area being generated" line, written as the player enters one."""
     m = _ENTER.match(line)
     return m["id"] if m else None
+
+
+def parse_passive(line: str) -> tuple[bool, str] | None:
+    """(taken, node id) from a line the game writes when a passive is allocated or refunded."""
+    m = _PASSIVE.match(line)
+    return (not m["un"], m["id"]) if m else None
+
+
+def passives_by_character(log: Path) -> dict[str, set[str]]:
+    """The passive nodes each of the player's characters holds, replayed from the whole log.
+    The log does not say whose a passive is; it goes to the own character that levelled last."""
+    others = roster(log).others
+    held: dict[str, set[str]] = {}
+    current = None
+    try:
+        with log.open("rb") as f:
+            for raw in f:
+                if b"is now level" in raw:
+                    found = parse_line(raw.decode("utf-8", "replace"))
+                    if found and found.name not in others:
+                        current = found.name
+                elif b"passive skill id" in raw and current is not None:
+                    change = parse_passive(raw.decode("utf-8", "replace"))
+                    if change:
+                        taken, node = change
+                        (held.setdefault(current, set()).add if taken
+                         else held.setdefault(current, set()).discard)(node)
+    except OSError:
+        return {}
+    return {name: nodes for name, nodes in held.items() if nodes}
 
 
 @dataclass
@@ -107,6 +139,7 @@ class LogTail:
         self._inode, self._offset = self._stat()
         self._pending = b""
         self.areas: list[str] = []
+        self.passives: list[tuple[bool, str]] = []   # (taken, node id) since the last poll
 
     def _stat(self) -> tuple[int | None, int]:
         try:
@@ -116,7 +149,7 @@ class LogTail:
         return st.st_ino, st.st_size
 
     def poll(self) -> Character | None:
-        self.areas = []
+        self.areas, self.passives = [], []
         inode, size = self._stat()
         if inode is None:
             self._inode, self._offset, self._pending = None, 0, b""
@@ -137,6 +170,11 @@ class LogTail:
                 area = parse_area(line)
                 if area:
                     self.areas.append(area)
+                continue
+            if b"passive skill id" in raw:
+                change = parse_passive(line)
+                if change:
+                    self.passives.append(change)
                 continue
             other = parse_other(line)
             if other:

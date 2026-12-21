@@ -6,8 +6,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
+from . import passives
+
 SOURCE = "https://repoe-fork.github.io/poe2/"
-FILES = ("base_items.min.json", "mods.min.json", "item_classes.min.json")
+FILES = ("base_items.min.json", "mods.min.json", "item_classes.min.json", "passive_tree.min.json")
+# Files kept under another name than the source publishes them under.
+_REMOTE = {"passive_tree.min.json": "passive_skill_trees/Default.min.json"}
 
 _NUM = r"\d+(?:\.\d+)?"
 _RANGE = re.compile(rf"\((-?{_NUM})-(-?{_NUM})\)")
@@ -101,6 +105,8 @@ class Match:
 
 
 class GameData:
+    passives: "passives.Tree | None" = None   # the passive tree, when its file is present
+
     def __init__(self, bases: dict[str, Base], mods: dict[str, dict],
                  classes: dict[str, dict] | None = None):
         self._bases = bases
@@ -134,7 +140,9 @@ class GameData:
                               tuple(b.get("implicits", [])), b.get("release_state", "released"))
         classes_file = directory / "item_classes.min.json"
         classes = json.loads(classes_file.read_text()) if classes_file.is_file() else None
-        return cls(bases, mods, classes)
+        data = cls(bases, mods, classes)
+        data.passives = passives.Tree.load(directory / passives.FILE)
+        return data
 
     def _index_mods(self, mods: dict[str, dict]) -> None:
         multi = []
@@ -299,7 +307,7 @@ def _http_get(url: str) -> bytes:
 
 def update_data(dest: Path, fetch: Callable[[str], bytes] = _http_get) -> None:
     """Download a fresh snapshot. Nothing is written unless every file arrives."""
-    fetched = {name: fetch(SOURCE + name) for name in FILES}
+    fetched = {name: fetch(SOURCE + _REMOTE.get(name, name)) for name in FILES}
     for content in fetched.values():
         json.loads(content)
     dest.mkdir(parents=True, exist_ok=True)

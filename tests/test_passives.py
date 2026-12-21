@@ -1,0 +1,139 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from gear_advisor import passives
+from gear_advisor.character import LogTail, parse_passive, passives_by_character
+from gear_advisor.passives import Step, Tree
+from tests.helpers import FIX, GD
+
+TREE = Tree.load(FIX / "gamedata" / "passive_tree.min.json")
+RAW = json.loads((FIX / "profile_5b9x6007.json").read_text())
+LVL = "2026/12/20 04:00:46 1 ab [INFO Client 324] : {} ({}) is now level {}\n"
+JOIN = "2026/12/20 04:05:00 1 ab [INFO Client 324] : {} has joined the area.\n"
+GOT = "2026/12/20 06:21:32 1 f4ab5b1d [INFO Client 324] Successfully allocated passive skill id: {}, name: X\n"
+GONE = "2026/12/20 06:21:32 1 f4ab5976 [INFO Client 324] Successfully unallocated passive skill id: {}, name: X\n"
+
+
+def have(*ids):
+    return {TREE.by_id(i).hash for i in ids}
+
+
+class TreeTest(unittest.TestCase):
+    def test_nodes_are_found_by_log_id_and_by_guide_number(self):
+        node = TREE.by_id("attack_speed25")
+        self.assertEqual((node.hash, node.name, node.big), (10364, "Attack Damage", False))
+        self.assertTrue(TREE.by_hash(49220).big)
+        self.assertIsNone(TREE.by_id("no_such_node"))
+        self.assertEqual(TREE.by_hash(1).name, "node 1")
+
+    def test_game_data_carries_the_tree(self):
+        self.assertEqual(GD.passives.by_hash(10364).id, "attack_speed25")
+
+    def test_missing_file_means_no_tree(self):
+        self.assertIsNone(Tree.load(FIX / "gamedata" / "nothing.json"))
+
+
+class PlanTest(unittest.TestCase):
+    def test_plan_is_the_guides_order_for_one_profile(self):
+        steps = passives.plan(RAW, "Leveling")
+        self.assertEqual(len(steps), 110)
+        self.assertEqual(steps[0], Step(10364))
+        end = passives.plan(RAW, "Endgame")
+        self.assertEqual(end[97], Step(12398, weapon_set=1))
+        self.assertEqual(passives.plan(RAW, "No Such Profile"), [])
+
+    def test_removals_are_steps_too(self):
+        raw = {"data": {"profiles": [{"name": "P", "passives": {"variants": [
+            {"history": [1, 2, {"remove": [1]}, 3]}]}}]}}
+        self.assertEqual(passives.plan(raw, "P"), [Step(1), Step(2), Step(None, (1,)), Step(3)])
+
+
+class ProgressTest(unittest.TestCase):
+    STEPS = passives.plan(RAW, "Leveling")
+
+    def test_nothing_taken(self):
+        p = passives.progress(self.STEPS, set(), TREE)
+        self.assertEqual((p.done, p.total), (0, 110 - p.ascendancy_total))
+        self.assertEqual([n.id for n in p.next], ["attack_speed25", "attack_speed27", "attack_damage1"])
+        self.assertEqual(p.toward.name, "Flow Like Water")
+
+    def test_ascendancy_nodes_are_a_separate_track(self):
+        mine = have("attack_speed25", "attack_speed27", "attack_damage1", "attack_damage3")
+        p = passives.progress(self.STEPS, mine, TREE)
+        # The guide lists ascendancy nodes next; they are not what a passive point buys.
+        self.assertEqual(p.next[0].name, "Flow Like Water")
+        self.assertIsNone(p.toward)
+        self.assertEqual(p.ascendancy_next.name, "Reduced Enemy Detection Range")
+        self.assertEqual(p.done, 4)
+
+    def test_nodes_taken_out_of_order_are_skipped_over(self):
+        mine = have("attack_speed27", "attack_damage1")
+        self.assertEqual([n.id for n in passives.progress(self.STEPS, mine, TREE).next][:2],
+                         ["attack_speed25", "attack_damage3"])
+
+    def test_nodes_the_guide_never_takes_are_listed(self):
+        p = passives.progress(self.STEPS, have("attack_speed25", "armour_and_evasion5"), TREE)
+        self.assertEqual([n.id for n in p.off_guide], ["armour_and_evasion5"])
+        self.assertEqual(p.done, 1)
+
+    def test_a_node_the_guide_later_refunds(self):
+        steps = [Step(10364), Step(42857), Step(None, (10364,)), Step(7576)]
+        fresh = passives.progress(steps, set(), TREE)
+        self.assertEqual([n.hash for n in fresh.next], [10364, 42857, 7576])
+        self.assertEqual(fresh.total, 2)
+        # Having gone past the refund without ever taking the node, it is no longer asked for.
+        past = passives.progress(steps, {42857, 7576}, TREE)
+        self.assertEqual((past.next, past.done, past.refund), ([], 2, []))
+        # Still holding it once the guide has moved on: refund it.
+        late = passives.progress(steps, {10364, 42857, 7576}, TREE)
+        self.assertEqual([n.hash for n in late.refund], [10364])
+
+    def test_repeated_names_are_counted_not_repeated(self):
+        p = passives.progress(self.STEPS, set(), TREE)
+        self.assertEqual(passives.names(p.next), ["Attack Damage x3"])
+        mixed = [TREE.by_hash(10364), TREE.by_hash(49220), TREE.by_hash(42857)]
+        self.assertEqual(passives.names(mixed), ["Attack Damage", "Flow Like Water", "Attack Damage"])
+
+    def test_lines(self):
+        p = passives.progress(self.STEPS, set(), TREE)
+        self.assertEqual(passives.line(p), f"Passives 0/{p.total} - next: Attack Damage (toward Flow Like Water)")
+        done = passives.progress([Step(10364)], {10364}, TREE)
+        self.assertEqual(passives.line(done), "Passives 1/1 - the guide's tree is complete")
+        off = passives.progress(self.STEPS, have("armour_and_evasion5"), TREE)
+        self.assertEqual(passives.line(off, TREE.by_id("armour_and_evasion5")),
+                         "Not in the guide's tree: Armour and Evasion - next: Attack Damage (toward Flow Like Water)")
+
+
+class LogTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.log = Path(self.dir.name) / "Client.txt"
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def test_passive_lines(self):
+        self.assertEqual(parse_passive(GOT.format("attack14")), (True, "attack14"))
+        self.assertEqual(parse_passive(GONE.format("dexterity11")), (False, "dexterity11"))
+        self.assertIsNone(parse_passive(LVL.format("a", "Monk", 2)))
+        chat = "2026/12/20 06:21:32 1 ab [INFO Client 324] #someone: Successfully allocated passive skill id: x, name: X\n"
+        self.assertIsNone(parse_passive(chat))
+
+    def test_history_goes_to_whoever_levelled_last(self):
+        self.log.write_text(
+            GOT.format("early") + LVL.format("mine", "Monk", 2) + GOT.format("a") + GOT.format("b")
+            + LVL.format("friend", "Witch", 9) + JOIN.format("friend") + GOT.format("c") + GONE.format("a")
+            + LVL.format("alt", "Shadow", 2) + GOT.format("z"))
+        self.assertEqual(passives_by_character(self.log), {"mine": {"b", "c"}, "alt": {"z"}})
+
+    def test_tail_reports_new_passive_changes(self):
+        self.log.write_text("")
+        tail = LogTail(self.log)
+        with self.log.open("a") as f:
+            f.write(GOT.format("a") + GONE.format("b"))
+        tail.poll()
+        self.assertEqual(tail.passives, [(True, "a"), (False, "b")])
+        tail.poll()
+        self.assertEqual(tail.passives, [])

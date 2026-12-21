@@ -163,6 +163,29 @@ class SessionTest(unittest.TestCase):
         self.assertIn(GD.base_by_name(tip.base), GD.family(guide))
         self.assertIn("the guide's armour type", self.actions(s, "Worth gambling")[0].text)
 
+    def test_passive_tree_is_followed_from_the_log(self):
+        got = "2026/12/20 06:21:32 1 f4ab5b1d [INFO Client 324] Successfully allocated passive skill id: {}, name: X\n"
+        (self.builds / "5b9x6007.raw.json").write_text((FIX / "profile_5b9x6007.json").read_text())
+        with self.log.open("a") as f:
+            f.write(got.format("attack_speed25"))
+        s = self.make()
+        p = s.passive_progress()
+        self.assertEqual((p.done, p.off_guide), (1, []))
+        following = f"Passives 2/{p.total} - next: Attack Damage (toward Flow Like Water)"
+        self.assertEqual(s.passive_event(True, "attack_speed27"), following)
+        self.assertEqual(s.passive_event(True, "armour_and_evasion5"),
+                         "Not in the guide's tree: Armour and Evasion - next: Attack Damage (toward Flow Like Water)")
+        rows = [r.text for r in self.actions(s, "Passive tree")]
+        self.assertEqual(rows[0], f"2 of {p.total} guide nodes taken")
+        self.assertIn("Next: Attack Damage", rows[1])
+        self.assertIn("Not in the guide: Armour and Evasion", rows)
+        self.assertEqual(s.passive_event(False, "armour_and_evasion5"), following)
+
+    def test_no_passive_tracking_without_the_guides_saved_page(self):
+        s = self.make()
+        self.assertIsNone(s.passive_progress())
+        self.assertIsNone(s.passive_event(True, "attack_speed25"))
+
     def test_no_gamble_section_when_there_is_nothing_to_gamble_for(self):
         self.assertFalse([sec for sec in self.make().menu().sections if sec.heading.startswith("Worth gambling")])
 

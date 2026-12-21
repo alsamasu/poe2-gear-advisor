@@ -9,10 +9,10 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import gamble, guide_maxroll, rules
+from . import gamble, guide_maxroll, passives, rules
 from .advisor import Advisor, PanelModel, label
 from .build import Build
-from .character import Character, roster
+from .character import Character, passives_by_character, roster
 from .config import Config
 from .gamedata import GameData
 
@@ -69,6 +69,8 @@ class Session:
         self.others: set[str] = found.others
         self._builds: dict[str, Build] | None = None
         self._advisor: tuple[tuple, Advisor] | None = None
+        self._passives: dict[str, set[str]] = passives_by_character(log)
+        self._plan: tuple[tuple, list[passives.Step]] | None = None
 
     # ------------------------------------------------------------------ state
     def _save(self) -> None:
@@ -163,6 +165,46 @@ class Session:
         return advisor.mark_equipped(raw, now) if advisor else self._missing()
 
     # ------------------------------------------------------------------- menu
+    def _passive_plan(self) -> list[passives.Step]:
+        build, advisor = self.build, self.advisor
+        if build is None or advisor is None:
+            return []
+        bracket = advisor.bracket()
+        profile = bracket.profile if bracket else (build.brackets[0].profile if build.brackets else "")
+        key = (build.id, profile)
+        if self._plan is None or self._plan[0] != key:
+            # The passive tree is read from the guide's page as it was saved at import.
+            page = self.builds_dir / f"{build.id}.raw.json"
+            try:
+                steps = passives.plan(json.loads(page.read_text()), profile)
+            except (OSError, ValueError):
+                steps = []
+            self._plan = (key, steps)
+        return self._plan[1]
+
+    def passive_progress(self) -> passives.Progress | None:
+        """Where the followed character stands against the guide's passive tree."""
+        who, tree = self.character, self.gd.passives
+        steps = self._passive_plan()
+        if who is None or tree is None or not steps:
+            return None
+        nodes = (tree.by_id(i) for i in self._passives.get(who.name, ()))
+        return passives.progress(steps, {n.hash for n in nodes if n is not None}, tree)
+
+    def passive_event(self, taken: bool, node_id: str) -> str | None:
+        """Record a passive taken or refunded by the followed character; a line to show."""
+        who = self.character
+        if who is None:
+            return None
+        held = self._passives.setdefault(who.name, set())
+        (held.add if taken else held.discard)(node_id)
+        found = self.passive_progress()
+        if found is None:
+            return None
+        node = self.gd.passives.by_id(node_id)
+        strayed = node if taken and node is not None and node in found.off_guide else None
+        return passives.line(found, strayed)
+
     def gamble_tips(self, since: int | None = None) -> list[gamble.Tip]:
         """Kinds of item worth gambling on for the followed character: all that are
         outstanding, or with since only those unlocked above that level."""
@@ -214,6 +256,19 @@ class Session:
                 else:
                     gear.rows.append(MenuRow(f"{label(slot)}: not seen yet"))
             model.sections.append(gear)
+            tree = self.passive_progress()
+            if tree:
+                rows = [MenuRow(f"{tree.done} of {tree.total} guide nodes taken")]
+                if tree.next:
+                    rows.append(MenuRow("Next: " + ", then ".join(passives.names(tree.next))
+                                        + (f" (toward {tree.toward.name})" if tree.toward else "")))
+                if tree.ascendancy_next:
+                    rows.append(MenuRow(f"Ascendancy next: {tree.ascendancy_next.name}"))
+                for heading, nodes in (("Refund", tree.refund), ("Not in the guide", tree.off_guide)):
+                    if nodes:
+                        names = ", ".join(n.name for n in nodes[:6])
+                        rows.append(MenuRow(f"{heading}: {names}" + (f" +{len(nodes) - 6} more" if len(nodes) > 6 else "")))
+                model.sections.append(MenuSection("Passive tree", rows))
             found = self.gamble_tips()
             if found:
                 model.sections.append(MenuSection("Worth gambling", [

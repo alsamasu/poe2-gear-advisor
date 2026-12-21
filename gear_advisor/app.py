@@ -5,7 +5,7 @@ import threading
 import time
 import traceback
 
-from . import cli, config, gamble, gamedata, layout
+from . import cli, config, gamble, gamedata, layout, passives
 from .advisor import PanelModel
 from .character import LogTail
 from .session import Session
@@ -196,12 +196,23 @@ class App:
             elif before is not None and who.name == before.name and who.level > before.level:
                 line = self._guarded_text(lambda: self.reminder.levelled(
                     who.level, self.session.gamble_tips(since=before.level)))
+                if not line:
+                    # Nothing to gamble for: the level's passive point is the news.
+                    line = self._guarded_text(self._passive_line)
                 if line:
                     self._notify(line)
+        for taken, node in self.tail.passives:
+            line = self._guarded_text(lambda: self.session.passive_event(taken, node))
+            if line:
+                self._notify(line)
         line = self._guarded_text(lambda: self.reminder.entered(self.tail.areas, self.session.gamble_tips))
         if line:
             self._notify(line)
         return True
+
+    def _passive_line(self) -> str | None:
+        tree = self.session.passive_progress()
+        return passives.line(tree) if tree and tree.next else None
 
     def watch_game(self) -> bool:
         """Leave once the game has gone, or if it never appears."""

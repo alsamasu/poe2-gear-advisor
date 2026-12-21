@@ -51,6 +51,12 @@ appears at the top of the game window for ten seconds ("Level 16 - Gamble: Bow -
 and once more the next time you enter a town. Where the guide wears a different armour
 type than you do, the tip is for the guide's type. The same list is in the menu.
 
+The game log names every passive you take or refund. The tool follows that against the
+guide's passive tree: each time you take a point, and at a level-up, the box at the top says
+what the guide takes next and which notable it leads to, or that the node you just took is
+not in the guide's tree. The menu shows the count, the next steps, and anything off the guide.
+The log does not say whose a passive is, so it is credited to your character that levelled last.
+
 Worn gear is learned from where the cursor is: an item in the upper part of the inventory
 panel is something you wear. A worn item later seen in the backpack is forgotten again, and
 the panel asks you to hold Shift over its replacement.
