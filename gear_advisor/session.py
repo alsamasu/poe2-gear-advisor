@@ -70,7 +70,7 @@ class Session:
         self._builds: dict[str, Build] | None = None
         self._advisor: tuple[tuple, Advisor] | None = None
         self._passives: dict[str, set[str]] = passives_by_character(log)
-        self._plan: tuple[tuple, list[passives.Step], list[str]] | None = None
+        self._plan: tuple[tuple, list[passives.Step], list[str], dict[int, str]] | None = None
 
     # ------------------------------------------------------------------ state
     def _save(self) -> None:
@@ -178,11 +178,13 @@ class Session:
             try:
                 raw = json.loads(page.read_text())
                 steps = passives.plan(raw, profile)
-                # Attribute nodes are named from what the guide's gems require.
+                # Attribute nodes are named with the guide's own choice; one it gives no
+                # choice for is named from what the guide's gems require.
                 share = passives.attribute_schedule(passives.gem_weights(raw, profile, self.gd.gems), len(steps))
+                chosen = passives.choices(raw, profile)
             except (OSError, ValueError):
-                steps, share = [], []
-            self._plan = (key, steps, share)
+                steps, share, chosen = [], [], {}
+            self._plan = (key, steps, share, chosen)
         return self._plan[1]
 
     def _held(self) -> set[int]:
@@ -199,7 +201,7 @@ class Session:
         steps = self._passive_plan()
         if who is None or tree is None or not steps:
             return None
-        return passives.progress(steps, self._held(), tree, self._plan[2])
+        return passives.progress(steps, self._held(), tree, self._plan[2], self._plan[3])
 
     def passive_chart(self) -> tuple | None:
         """(tree, nodes held, path to the next notable) for the small map; None without a path."""

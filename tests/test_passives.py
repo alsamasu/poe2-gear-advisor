@@ -71,6 +71,25 @@ class AttributeTest(unittest.TestCase):
         self.assertEqual(passives.attribute_schedule({}, 3), [])
         self.assertEqual(passives.attribute_schedule({"dexterity": 100, "strength": 0}, 2), ["Dexterity", "Dexterity"])
 
+    def test_the_guides_own_choice_per_node_comes_first(self):
+        chosen = passives.choices(RAW, "Leveling")
+        steps = passives.plan(RAW, "Leveling")
+        nodes = [s.add for s in steps if s.add is not None and TREE.by_hash(s.add).name == "Attribute"]
+        self.assertEqual(set(chosen.values()) <= {"Strength", "Dexterity", "Intelligence"}, True)
+        first = nodes[0]
+        p = passives.progress(steps, set(), TREE, ["Intelligence"] * 40, chosen)
+        named = {n.hash: n.name for n in p.pending}
+        self.assertEqual(named[first], "Attribute: " + chosen[first])
+        # A node the guide stored no choice for falls back to the share-out from its gems.
+        partial = {k: v for k, v in chosen.items() if k != first}
+        p = passives.progress(steps, set(), TREE, ["Intelligence"] * 40, partial)
+        self.assertEqual({n.hash: n.name for n in p.pending}[first], "Attribute: Intelligence")
+
+    def test_choice_numbers(self):
+        raw = {"data": {"profiles": [{"name": "P", "passives": {"variants": [
+            {"history": [1, 2, 3], "attributes": {"1": 0, "2": 1, "3": 2, "9": 7}}]}}]}}
+        self.assertEqual(passives.choices(raw, "P"), {1: "Strength", 2: "Dexterity", 3: "Intelligence"})
+
     def test_pending_attribute_nodes_are_named(self):
         steps = passives.plan(RAW, "Leveling")
         schedule = passives.attribute_schedule(self.WEIGHTS, 40)

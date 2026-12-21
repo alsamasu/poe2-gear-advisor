@@ -57,8 +57,8 @@ what the guide takes next and which notable it leads to, or that the node you ju
 not in the guide's tree. The menu shows the count, the next steps, and anything off the guide.
 Under that line a small map shows the way from what you hold (gold) to the next notable
 (the large green ring), with the next pick marked by a solid centre. A node that offers a
-choice of attribute is named with the attribute to take; the choices are shared out in
-proportion to what the guide's gems require, counted from your first attribute node.
+choice of attribute is named with the attribute the guide takes there. Where the guide
+stores no choice for a node, the attribute comes from what the guide's gems require.
 The log does not say whose a passive is, so it is credited to your character that levelled last.
 
 Worn gear is learned from where the cursor is: an item in the upper part of the inventory

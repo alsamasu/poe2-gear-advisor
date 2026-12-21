@@ -98,6 +98,25 @@ def plan(raw_profile: dict, profile_name: str) -> list[Step]:
     return []
 
 
+# The guide's page stores the attribute chosen on a node as a number. Confirmed against
+# the guide's own display by the player: Flow State to Blinding Strike reads 1 1 0 2 2
+# and shows Dexterity, Dexterity, Strength, Intelligence, Intelligence.
+_CHOICE = {0: "Strength", 1: "Dexterity", 2: "Intelligence"}
+
+
+def choices(raw_profile: dict, profile_name: str) -> dict[int, str]:
+    """The attribute the guide picks on each attribute node, by node number."""
+    data = raw_profile.get("data") or {}
+    if isinstance(data, str):
+        data = json.loads(data)
+    for prof in data.get("profiles", []):
+        if prof.get("name") == profile_name:
+            variants = (prof.get("passives") or {}).get("variants") or [{}]
+            stored = variants[0].get("attributes") or {}
+            return {int(k): _CHOICE[v] for k, v in stored.items() if v in _CHOICE}
+    return {}
+
+
 def gem_weights(raw_profile: dict, profile_name: str, gems: dict[str, dict]) -> dict[str, int]:
     """How much the guide's gems for one profile lean on each attribute: the game's own
     requirement weights, added up over every gem of the profile's last skill setup."""
@@ -147,9 +166,10 @@ class Progress:
 
 
 def progress(steps: list[Step], mine: set[int], tree: Tree,
-             attributes: list[str] | None = None) -> Progress:
-    """mine: the node numbers the player has. attributes: which attribute each attribute
-    node should give, counted from the player's first; names the pending ones."""
+             attributes: list[str] | None = None, chosen: dict[int, str] | None = None) -> Progress:
+    """mine: the node numbers the player has. chosen: the guide's attribute per attribute
+    node. attributes: for nodes the guide gives no choice for, which attribute each should
+    give, counted from the player's first."""
     final: set[int] = set()
     removed_at: dict[int, int] = {}
     for index, step in enumerate(steps):
@@ -175,12 +195,14 @@ def progress(steps: list[Step], mine: set[int], tree: Tree,
         seen.add(number)
         pending.append(number)
     main = [tree.by_hash(n) for n in pending if not ascendancy(n)]
-    if attributes:
-        taken = sum(1 for n in mine if tree.by_hash(n).name == ATTRIBUTE)
-        for index, node in enumerate(main):
-            if node.name == ATTRIBUTE and taken < len(attributes):
-                main[index] = dataclasses.replace(node, name=f"{ATTRIBUTE}: {attributes[taken]}")
-                taken += 1
+    taken = sum(1 for n in mine if tree.by_hash(n).name == ATTRIBUTE)
+    for index, node in enumerate(main):
+        if node.name != ATTRIBUTE:
+            continue
+        pick = (chosen or {}).get(node.hash) or (attributes[taken] if attributes and taken < len(attributes) else None)
+        if pick:
+            main[index] = dataclasses.replace(node, name=f"{ATTRIBUTE}: {pick}")
+        taken += 1
     stop = next((i for i, n in enumerate(main) if n.big), len(main) - 1)
     climb = [tree.by_hash(n) for n in pending if ascendancy(n)]
     ever = {s.add for s in steps if s.add is not None}
