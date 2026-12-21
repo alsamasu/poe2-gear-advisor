@@ -100,7 +100,7 @@ def _draw(cr, tree: Tree, mine: set[int], path: list[Node], scale: float, view, 
         return 0
 
     pairs = [(a, b) for a in near for b in tree.links(a) if b in near and a < b]
-    for wanted, colour, width in ((0, _FAINT, 1.0), (1, _HELD, 2.6), (2, _WAY, 2.6)):
+    for wanted, colour, width in ((0, _FAINT, 1.0), (1, _HELD, 2.2), (2, _WAY, 2.2)):
         cr.set_source_rgb(*colour)
         cr.set_line_width(width * scale)
         for a, b in pairs:
@@ -110,7 +110,7 @@ def _draw(cr, tree: Tree, mine: set[int], path: list[Node], scale: float, view, 
         if number in order:
             continue
         x, y = place(spot)
-        radius = (9 if tree.by_hash(number).big else 5) * scale * small
+        radius = (6 if tree.by_hash(number).big else 3.4) * scale * small
         cr.set_source_rgba(*BACKGROUND)
         cr.arc(x, y, radius, 0, 2 * math.pi)
         cr.fill()
@@ -127,14 +127,26 @@ def _draw(cr, tree: Tree, mine: set[int], path: list[Node], scale: float, view, 
         x, y = place(near[node.hash])
         first, last = order[node.hash] == 0, order[node.hash] == len(path) - 1
         colour = _pick_colour(node)
-        radius = (9 if last else 5) * scale
-        cr.set_source_rgb(*(_WAY if colour == GREEN else colour))
-        cr.arc(x, y, radius, 0, 2 * math.pi)
-        cr.fill()
+        tint = _WAY if colour == GREEN else colour
+        if last:
+            # The notable: a hollow ring, so the link running into it stays in view.
+            cr.set_source_rgba(*BACKGROUND)
+            cr.arc(x, y, 6.5 * scale, 0, 2 * math.pi)
+            cr.fill()
+            cr.set_source_rgb(*tint)
+            cr.set_line_width(2.2 * scale)
+            cr.arc(x, y, 6.5 * scale, 0, 2 * math.pi)
+            cr.stroke()
+            cr.arc(x, y, 2.2 * scale, 0, 2 * math.pi)
+            cr.fill()
+        else:
+            cr.set_source_rgb(*tint)
+            cr.arc(x, y, 3.6 * scale, 0, 2 * math.pi)
+            cr.fill()
         if first:
             cr.set_source_rgb(1, 1, 1)
             cr.set_line_width(2 * scale)
-            cr.arc(x, y, 10 * scale, 0, 2 * math.pi)
+            cr.arc(x, y, 8 * scale, 0, 2 * math.pi)
             cr.stroke()
 
 

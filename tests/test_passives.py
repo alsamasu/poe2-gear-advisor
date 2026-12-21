@@ -54,6 +54,31 @@ class GeometryTest(unittest.TestCase):
             self.assertAlmostEqual(math.hypot(x - cx, y - cy), radius, delta=1)
         self.assertIsNone(TREE.arc(7576, 33866))       # different rings of one group: a straight line
 
+    def test_links_the_game_bends_are_arcs_of_the_radius_it_names(self):
+        import json, math
+        raw = json.loads((FIX / "gamedata" / "passive_tree.min.json").read_text())
+        bent = [(p["hash"], c, s) for g in raw["groups"] for p in g["passives"]
+                for c, s in zip(p["connections"], p["splines"]) if s not in (0, 2147483647)]
+        self.assertGreater(len(bent), 5)
+        for a, b, spline in bent:
+            cx, cy, radius = TREE.arc(a, b)
+            self.assertEqual(radius, raw["orbit_radii"][abs(spline)])
+            for number in (a, b):
+                x, y = TREE.pos(number)
+                self.assertAlmostEqual(math.hypot(x - cx, y - cy), radius, delta=1)
+            self.assertEqual(TREE.arc(a, b), TREE.arc(b, a))
+        # Seen in the guide's picture: a positive bend from left to right dips below the
+        # straight line, so its centre lies above.
+        a, b, spline = next(x for x in bent if x[2] > 0)
+        (ax, ay), (bx, by) = TREE.pos(a), TREE.pos(b)
+        cx, cy, _ = TREE.arc(a, b)
+        side = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
+        self.assertLess(side, 0)
+        straight = [(p["hash"], c) for g in raw["groups"] for p in g["passives"]
+                    for c, s in zip(p["connections"], p["splines"]) if s == 2147483647]
+        for a, b in straight:
+            self.assertIsNone(TREE.arc(a, b))
+
     def test_map_frames_the_held_segment_and_the_whole_way_to_the_notable(self):
         from gear_advisor import passive_map
         mine = have("attack_speed25")

@@ -9,6 +9,7 @@ from pathlib import Path
 FILE = "passive_tree.min.json"
 _SHOWN = 3
 _PATH = 12              # most nodes drawn on the way to the next notable
+_STRAIGHT = 2147483647    # the tree data's mark for a link drawn straight even along a ring
 ATTRIBUTE = "Attribute"   # the name of every node that gives a choice of attribute
 
 
@@ -23,12 +24,16 @@ class Node:
 class Tree:
     def __init__(self, nodes: list[Node], places: dict[int, tuple[float, float]] | None = None,
                  links: dict[int, set[int]] | None = None,
-                 rings: dict[int, tuple[int, int, float, float, float]] | None = None):
+                 rings: dict[int, tuple[int, int, float, float, float]] | None = None,
+                 bends: dict[tuple[int, int], float] | None = None):
         self._by_hash = {n.hash: n for n in nodes}
         self._by_id = {n.id: n for n in nodes}
         self._places = places or {}
         self._links = links or {}
         self._rings = rings or {}     # node -> (group, ring, centre x, centre y, radius)
+        # (from, to) -> radius of the bend the game draws that link with: positive bends
+        # one way, negative the other, 0 straight. Absent: along the ring if they share one.
+        self._bends = bends or {}
 
     @classmethod
     def load(cls, path: Path) -> "Tree | None":
@@ -41,6 +46,7 @@ class Tree:
         places: dict[int, tuple[float, float]] = {}
         links: dict[int, set[int]] = {}
         rings: dict[int, tuple[int, int, float, float, float]] = {}
+        bends: dict[tuple[int, int], float] = {}
         for index, group in enumerate(data.get("groups") or []):
             for p in group.get("passives") or []:
                 orbit = p.get("radius", 0)
@@ -50,16 +56,37 @@ class Tree:
                     places[p["hash"]] = (float(group["x"] + radii[orbit] * math.sin(angle)),
                                          float(group["y"] - radii[orbit] * math.cos(angle)))
                     rings[p["hash"]] = (index, orbit, float(group["x"]), float(group["y"]), float(radii[orbit]))
-                for other in p.get("connections") or []:
+                splines = p.get("splines") or []
+                for at, other in enumerate(p.get("connections") or []):
                     links.setdefault(p["hash"], set()).add(other)
                     links.setdefault(other, set()).add(p["hash"])
+                    spline = splines[at] if at < len(splines) else 0
+                    if spline == _STRAIGHT:
+                        bends[(p["hash"], other)] = 0.0
+                    elif spline and abs(spline) < len(radii):
+                        bends[(p["hash"], other)] = math.copysign(radii[abs(spline)], spline)
         return cls([Node(int(v["hash"]), v["id"], v.get("name") or v["id"],
                          bool(v.get("is_notable") or v.get("is_keystone"))) for v in raw.values()],
-                   places, links, rings)
+                   places, links, rings, bends)
 
     def arc(self, a: int, b: int) -> tuple[float, float, float] | None:
-        """(centre x, centre y, radius) when two nodes sit on the same ring of one group:
-        the game draws their link along the ring. None for a straight link."""
+        """(centre x, centre y, radius) of the arc the game draws a link along: the bend the
+        tree data names for it, else the ring the two nodes share. None for a straight link."""
+        bend = self._bends.get((a, b))
+        if bend is None and (b, a) in self._bends:
+            a, b, bend = b, a, self._bends[(b, a)]
+        if bend is not None:
+            start, end = self._places.get(a), self._places.get(b)
+            if not bend or not start or not end:
+                return None
+            dx, dy = end[0] - start[0], end[1] - start[1]
+            span = math.hypot(dx, dy)
+            if span == 0 or span > 2 * abs(bend):
+                return None
+            # The centre sits off the middle of the straight line, on the side the sign names.
+            off = math.copysign(math.sqrt(bend * bend - span * span / 4), bend)
+            return ((start[0] + end[0]) / 2 + off * dy / span,
+                    (start[1] + end[1]) / 2 - off * dx / span, abs(bend))
         first, second = self._rings.get(a), self._rings.get(b)
         if first and second and first[:2] == second[:2] and first[4] > 0:
             return first[2:]
