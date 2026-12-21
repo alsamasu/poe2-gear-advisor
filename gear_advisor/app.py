@@ -5,7 +5,7 @@ import threading
 import time
 import traceback
 
-from . import cli, config, gamble, gamedata, layout, passives
+from . import cli, config, gamble, gamedata, layout
 from .advisor import PanelModel
 from .character import LogTail
 from .session import Session
@@ -149,13 +149,15 @@ class App:
 
     def toggle_menu(self) -> None:
         if self.menu.is_open:
-            self.menu.close_menu()
+            self._close_menu()
         else:
+            print("poe2-gear-advisor: menu opened", file=sys.stderr, flush=True)
             self._open_menu(self.session.describe())
+            self._show_passives()
 
     def menu_action(self, action: tuple) -> None:
         if action == ("close",):
-            self.menu.close_menu()
+            self._close_menu()
         elif action == ("import",):
             if not self._busy:
                 self._busy = True
@@ -199,15 +201,9 @@ class App:
                     who.level, self.session.gamble_tips(since=before.level)))
                 if line:
                     self._notify(line)
-                else:
-                    # Nothing to gamble for: the level's passive point is the news.
-                    line = self._guarded_text(self._passive_line)
-                    if line:
-                        self._notify(line, self._chart())
         for taken, node in self.tail.passives:
-            line = self._guarded_text(lambda: self.session.passive_event(taken, node))
-            if line:
-                self._notify(line, self._chart())
+            # Recorded only: the passive box is shown with the menu, never on its own.
+            self._guarded_text(lambda: self.session.passive_event(taken, node))
         line = self._guarded_text(lambda: self.reminder.entered(self.tail.areas, self.session.gamble_tips))
         if line:
             self._notify(line)
@@ -220,9 +216,20 @@ class App:
             traceback.print_exc()
             return None
 
-    def _passive_line(self) -> str | None:
-        tree = self.session.passive_progress()
-        return passives.line(tree) if tree and tree.next else None
+    def _show_passives(self) -> None:
+        """The passive line and map, at the top of the game window while the menu is open."""
+        line = self._guarded_text(self.session.passive_line)
+        if not line or line.startswith("Internal error"):
+            return
+        if self._notice_timer:
+            GLib.source_remove(self._notice_timer)
+            self._notice_timer = 0
+        self.notice.show_text(line, self.input.game_rect(), self._chart())
+
+    def _close_menu(self) -> None:
+        self.menu.close_menu()
+        if not self._notice_timer:
+            self.notice.hide_panel()
 
     def watch_game(self) -> bool:
         """Leave once the game has gone, or if it never appears."""

@@ -203,6 +203,10 @@ class Session:
             return None
         return passives.progress(steps, self._held(), tree, self._plan[2], self._plan[3])
 
+    def passive_line(self) -> str | None:
+        found = self.passive_progress()
+        return passives.line(found) if found else None
+
     def passive_chart(self) -> tuple | None:
         """(tree, nodes held, path to the next notable) for the small map; None without a path."""
         found = self.passive_progress()

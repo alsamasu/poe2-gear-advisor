@@ -52,9 +52,9 @@ and once more the next time you enter a town. Where the guide wears a different 
 type than you do, the tip is for the guide's type. The same list is in the menu.
 
 The game log names every passive you take or refund. The tool follows that against the
-guide's passive tree: each time you take a point, and at a level-up, the box at the top says
-what the guide takes next and which notable it leads to, or that the node you just took is
-not in the guide's tree. The menu shows the count, the next steps, and anything off the guide.
+guide's passive tree. Nothing opens by itself for this: open the menu and a box at the top
+of the game window says what the guide takes next and which notable it leads to. The menu
+shows the count, the next steps, and anything off the guide.
 Under that line a small map shows the way from what you hold (gold) to the next notable
 (the large green ring), with the next pick marked by a solid centre. A node that offers a
 choice of attribute is named with the attribute the guide takes there. Where the guide

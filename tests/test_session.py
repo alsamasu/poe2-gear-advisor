@@ -173,6 +173,7 @@ class SessionTest(unittest.TestCase):
         self.assertEqual((p.done, p.off_guide), (1, []))
         following = f"Passives 2/{p.total} - next: Attack Damage (toward Flow Like Water)"
         self.assertEqual(s.passive_event(True, "attack_speed27"), following)
+        self.assertEqual(s.passive_line(), following)
         self.assertEqual(s.passive_event(True, "armour_and_evasion5"),
                          "Not in the guide's tree: Armour and Evasion - next: Attack Damage (toward Flow Like Water)")
         rows = [r.text for r in self.actions(s, "Passive tree")]
