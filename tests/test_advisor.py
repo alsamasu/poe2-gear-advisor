@@ -101,7 +101,8 @@ class AdvisorTest(unittest.TestCase):
     def test_base_defences_count_toward_the_verdict(self):
         # Same life on both; the worn jacket's evasion and energy shield still score.
         self.wear(jacket(10), "BodyArmour")
-        self.assertEqual(self.see(jacket(20)).headline, "UPGRADE +49% vs equipped")
+        # Defences are measured against the best any body armour type reaches at this level.
+        self.assertEqual(self.see(jacket(20)).headline, "UPGRADE +59% vs equipped")
 
     def test_equipped_scores_zero(self):
         self.wear(item("Iron Ring"), "Ring")

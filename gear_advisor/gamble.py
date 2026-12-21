@@ -38,16 +38,17 @@ def tips(worn: dict[str, Item], level: int, gd: GameData,
     for slot, item in worn.items():
         if item.base is None:
             continue
+        have = worn_power(item, gd)
         best, switch = None, False
         want = (wanted or {}).get(slot)
         if want is not None and want.item_class == item.base.item_class and want not in gd.family(item.base):
             other = gd.best_base(want, level)
-            if other.drop_level <= level and gd.base_power(other) > 0:
+            if other.drop_level <= level and gd.base_power(other) > have:
                 best, switch = other, True
         if best is None:
             best = gd.best_base(item.base, level)
-        if gd.base_power(best) <= worn_power(item, gd):
-            continue
+            if gd.base_power(best) <= have:
+                continue
         if best.id in seen:
             continue
         seen.add(best.id)

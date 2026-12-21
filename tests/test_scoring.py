@@ -62,6 +62,21 @@ class ScoringTest(unittest.TestCase):
         self.assertAlmostEqual(rows["Evasion"].value, 53 * 1.4)
         self.assertAlmostEqual(rows["Energy Shield"].value, 25 * 1.4)
 
+    def test_local_defence_mods_are_judged_by_the_resulting_number(self):
+        # +23 to Evasion Rating on a 96-evasion coat is 119 evasion, not "23".
+        spec = SlotSpec(["local_base_evasion_rating", "local_energy_shield", "local_evasion_and_energy_shield_+%"])
+        s = score(item("Pathfinder Coat", [mod({"local_base_evasion_rating": 23})]), spec, 15, GD, CFG)
+        self.assertEqual([(r.label, r.value) for r in s.rows], [("Evasion", 119), ("Energy Shield", 0)])
+        self.assertAlmostEqual(s.rows[0].weight, 1 + 0.5625)
+        self.assertEqual(s.unranked, [])
+
+    def test_two_armour_types_are_measured_against_the_same_ceiling(self):
+        spec = SlotSpec(["local_base_evasion_rating"])
+        coat = score(item("Pathfinder Coat", [mod({"local_base_evasion_rating": 23})]), spec, 15, GD, CFG)   # 119
+        jacket = score(item("Waxed Jacket", [mod({"local_base_evasion_rating": 30})]), spec, 15, GD, CFG)    # 83
+        self.assertAlmostEqual(coat.total / jacket.total, 119 / 83, places=3)
+        self.assertEqual(verdict(jacket, coat, CFG).kind, "WORSE")
+
     def test_defence_the_base_lacks_scores_zero_without_partial(self):
         s = score(item("Leatherplate Boots"), SlotSpec(["filters.armour_filters.es"]), 60, GD, CFG)
         self.assertEqual((s.rows[0].norm, s.rows[0].evaluated, s.partial), (0, True, False))

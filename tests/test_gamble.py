@@ -50,7 +50,10 @@ class TipsTest(unittest.TestCase):
         # A Pathfinder Coat is 96 evasion bare; this one has 119 with its modifiers.
         worn = {"BodyArmour": item("Pathfinder Coat", properties={"evasion": 119})}
         wanted = {"BodyArmour": GD.base_by_name("Marabout Garb")}
-        self.assertEqual(gamble.tips(worn, 16, GD, wanted), [])           # Marabout Garb is 101 bare
+        # Marabout Garb, the guide's type, is 101 bare: not enough. A bare Shrouded Vest of
+        # the type worn is 128, so that is the tip.
+        self.assertEqual([(t.base, t.guide) for t in gamble.tips(worn, 16, GD, wanted)], [("Shrouded Vest", False)])
+        self.assertEqual(gamble.tips(worn, 15, GD, wanted), [])
         self.assertEqual([t.base for t in gamble.tips(worn, 28, GD, wanted)], ["Wayfarer Jacket"])   # 155 bare
         # A bare Shrouded Vest, the same type at level 16, does beat it.
         self.assertEqual([t.base for t in gamble.tips(worn, 16, GD)], ["Shrouded Vest"])

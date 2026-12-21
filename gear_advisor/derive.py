@@ -13,9 +13,14 @@ COMPUTED: dict[str, tuple[str, ...]] = {
              "local_attack_speed_+%"),
     "edps": ("filters.weapon_filters.edps",),
     "crit": ("filters.weapon_filters.crit",),
-    "ar": ("filters.armour_filters.ar",),
-    "ev": ("filters.armour_filters.ev",),
-    "es": ("filters.armour_filters.es",),
+    # A defence modifier matters through the number the piece ends up with, so the local
+    # defence mods are judged as that number. A mixed percentage counts under its first defence.
+    "ar": ("filters.armour_filters.ar", "local_base_physical_damage_reduction_rating",
+           "local_physical_damage_reduction_rating_+%", "local_armour_and_evasion_+%",
+           "local_armour_and_energy_shield_+%", "local_armour_and_evasion_and_energy_shield_+%"),
+    "ev": ("filters.armour_filters.ev", "local_base_evasion_rating", "local_evasion_rating_+%",
+           "local_evasion_and_energy_shield_+%"),
+    "es": ("filters.armour_filters.es", "local_energy_shield", "local_energy_shield_+%"),
 }
 LABELS = {"pdps": "Physical DPS", "edps": "Elemental DPS", "crit": "Crit chance",
           "ar": "Armour", "ev": "Evasion", "es": "Energy Shield"}
@@ -112,6 +117,13 @@ def reference(base: Base, key: str, level: int, gd: GameData) -> float | None:
         flat = max((top(f"local_minimum_added_{e}_damage") + top(f"local_maximum_added_{e}_damage")) / 2
                    for e in ELEMENTS)
         return flat * aps or None
-    # Percentage defence mods of different kinds do not stack on one base; take the largest.
+    if key in _DEFENCE:
+        # One ceiling for every armour type of this kind of item, so that two pieces of
+        # different types are measured on the same scale. Percentage defence mods of
+        # different kinds do not stack on one base; take the largest.
+        found = [_from_base(b, key, lambda s, b=b: gd.top_roll(s, b, level) or 0,
+                            lambda ids, b=b: max(gd.top_roll(s, b, level) or 0 for s in ids))
+                 for b in gd.best_per_family(base, level)]
+        return max((f for f in found if f), default=None)
     result = _from_base(best, key, stat, lambda ids: max(top(s) for s in ids))
     return result or None

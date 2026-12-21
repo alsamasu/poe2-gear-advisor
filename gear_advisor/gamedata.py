@@ -220,6 +220,19 @@ class GameData:
             return base
         return max(options, key=lambda b: (self.base_power(b), b.drop_level))
 
+    def best_per_family(self, base: Base, level: int) -> list[Base]:
+        """The strongest base at this level of each attribute type, for this kind of item."""
+        groups: dict[frozenset, Base] = {}
+        for b in self._bases.values():
+            if b.item_class != base.item_class or not self._droppable(b) or b.drop_level > level \
+                    or self.base_power(b) <= 0:
+                continue
+            attrs = frozenset(t for t in b.tags if _ATTR_TAG.match(t))
+            held = groups.get(attrs)
+            if held is None or (self.base_power(b), b.drop_level) > (self.base_power(held), held.drop_level):
+                groups[attrs] = b
+        return list(groups.values()) or [base]
+
     def top_roll(self, stat_id: str, base: Base, level: int) -> float | None:
         rolls = [t.max for t in self._tiers.get(stat_id, ())
                  if t.required_level <= level and t.domain == base.domain

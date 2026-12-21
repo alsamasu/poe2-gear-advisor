@@ -78,7 +78,14 @@ class DeriveTest(unittest.TestCase):
 
     def test_reference_none_where_base_has_no_such_number(self):
         self.assertIsNone(derive.reference(GD.base_by_name("Iron Ring"), "pdps", 12, GD))
-        self.assertIsNone(derive.reference(GD.base_by_name("Leatherplate Boots"), "es", 60, GD))
+        self.assertIsNone(derive.reference(GD.base_by_name("Iron Ring"), "es", 60, GD))
+
+    def test_defence_ceiling_is_shared_by_every_armour_type_of_the_kind(self):
+        # Boots with no energy shield of their own are still measured on the boots' scale.
+        plate = derive.reference(GD.base_by_name("Leatherplate Boots"), "es", 60, GD)
+        shoes = derive.reference(GD.base_by_name("Threaded Shoes"), "es", 60, GD)
+        self.assertGreater(plate, 0)
+        self.assertEqual(plate, shoes)
 
     def test_computed_groups(self):
         self.assertIn("local_attack_speed_+%", derive.COMPUTED["pdps"])
