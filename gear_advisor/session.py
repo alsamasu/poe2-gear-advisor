@@ -69,7 +69,7 @@ class Session:
         self.others: set[str] = found.others
         self._builds: dict[str, Build] | None = None
         self._advisor: tuple[tuple, Advisor] | None = None
-        self._history: dict[str, list[tuple[bool, str]]] = passive_history(log)
+        self._history: dict[str, list[tuple[bool | None, str]]] = passive_history(log)
         self._plan: tuple[tuple, list[passives.Step], list[str], dict[int, str]] | None = None
 
     # ------------------------------------------------------------------ state
@@ -135,6 +135,7 @@ class Session:
         """Record a level-up from the log. Returns a line to show when the character
         being followed changed."""
         before = self.character
+        self._history.setdefault(who.name, []).append((None, ""))
         self.own = [who] + [c for c in self.own if c.name != who.name]
         after = self.character
         if before is None or after.name != before.name:
@@ -196,19 +197,27 @@ class Session:
         return {n.hash for n in nodes if n is not None}
 
     def _held_ids(self, name: str) -> set[str]:
-        """Node ids a character holds: the log replayed, less the picks the player said
-        were not kept. A pick removed that way counts again once the log shows it taken
-        another time."""
+        """Node ids a character holds: the log replayed, less the newest pick while nothing
+        has followed it, less the picks the player said were not kept. A pick removed that
+        way counts again once the log shows it taken another time."""
         held: set[str] = set()
         times: dict[str, int] = {}
         for taken, node in self._history.get(name, ()):
             if taken:
                 held.add(node)
                 times[node] = times.get(node, 0) + 1
-            else:
+            elif taken is False:
                 held.discard(node)
+        held.discard(self._clicked(name))
         undone = self._state["passive_undo"].get(name, {})
         return {n for n in held if times[n] > undone.get(n, 0)}
+
+    def _clicked(self, name: str) -> str | None:
+        """The newest pick, while it is the last thing on record. The game logs a pick at
+        the click, before it is applied, and logs nothing when it is dropped; a level-up
+        or another change after it is taken as the sign that it was applied."""
+        history = self._history.get(name)
+        return history[-1][1] if history and history[-1][0] else None
 
     def _last_pick(self) -> str | None:
         """The id of the most recent pick on record that still counts as held."""
@@ -228,7 +237,10 @@ class Session:
 
     def passive_line(self) -> str | None:
         found = self.passive_progress()
-        return passives.line(found) if found else None
+        if not found:
+            return None
+        clicked = self.gd.passives.by_id(self._clicked(self.character.name) or "")
+        return passives.line(found, clicked=bool(clicked and found.next and clicked.hash == found.next[0].hash))
 
     def passive_chart(self) -> tuple | None:
         """(tree, nodes held, path to the next notable) for the small map; None without a path."""

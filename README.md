@@ -61,6 +61,9 @@ white ring. Attribute nodes on the way are red, green or blue for Strength, Dext
 Intelligence. A node that offers a
 choice of attribute is named with the attribute the guide takes there. Where the guide
 stores no choice for a node, the attribute comes from what the guide's gems require.
+The game writes a pick to its log when you click the node, before you apply it, and writes
+nothing if you drop it. So the newest pick is not counted until a level-up or another pick
+follows it; until then it stays the next pick, marked "clicked but not applied".
 The log does not say whose a passive is, so it is credited to your character that levelled last.
 
 Worn gear is learned from where the cursor is: an item in the upper part of the inventory

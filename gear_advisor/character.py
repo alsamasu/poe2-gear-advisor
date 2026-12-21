@@ -52,18 +52,19 @@ def passives_by_character(log: Path) -> dict[str, set[str]]:
     for name, changes in passive_history(log).items():
         nodes: set[str] = set()
         for taken, node in changes:
-            (nodes.add if taken else nodes.discard)(node)
+            if taken is not None:
+                (nodes.add if taken else nodes.discard)(node)
         if nodes:
             held[name] = nodes
     return held
 
 
-def passive_history(log: Path) -> dict[str, list[tuple[bool, str]]]:
+def passive_history(log: Path) -> dict[str, list[tuple[bool | None, str]]]:
     """Every passive taken (True) or refunded (False), in order, for each of the player's
-    characters. The log does not say whose a passive is; it goes to the own character
-    that levelled last."""
+    characters, with a (None, "") entry at each of the character's level-ups. The log does
+    not say whose a passive is; it goes to the own character that levelled last."""
     others = roster(log).others
-    history: dict[str, list[tuple[bool, str]]] = {}
+    history: dict[str, list[tuple[bool | None, str]]] = {}
     current = None
     try:
         with log.open("rb") as f:
@@ -72,6 +73,7 @@ def passive_history(log: Path) -> dict[str, list[tuple[bool, str]]]:
                     found = parse_line(raw.decode("utf-8", "replace"))
                     if found and found.name not in others:
                         current = found.name
+                        history.setdefault(current, []).append((None, ""))
                 elif b"passive skill id" in raw and current is not None:
                     change = parse_passive(raw.decode("utf-8", "replace"))
                     if change:

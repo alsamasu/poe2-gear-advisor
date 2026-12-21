@@ -268,10 +268,12 @@ def names(nodes: list[Node]) -> list[str]:
     return [name if count == 1 else f"{name} x{count}" for name, count in out]
 
 
-def line(p: Progress, strayed: Node | None = None) -> str:
-    """One line for the notice box. strayed: a node just taken that the guide never takes."""
+def line(p: Progress, strayed: Node | None = None, clicked: bool = False) -> str:
+    """One line for the notice box. strayed: a node just taken that the guide never takes.
+    clicked: the next node has been clicked in the game and may not be applied yet."""
     if p.next:
-        tail = f"next: {p.next[0].name}" + (f" (toward {p.toward.name})" if p.toward else "")
+        tail = (f"next: {p.next[0].name}" + (", clicked but not applied" if clicked else "")
+                + (f" (toward {p.toward.name})" if p.toward else ""))
     else:
         tail = "the guide's tree is complete"
     if strayed is not None:

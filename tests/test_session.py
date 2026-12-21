@@ -167,27 +167,49 @@ class SessionTest(unittest.TestCase):
         got = "2026/12/20 06:21:32 1 f4ab5b1d [INFO Client 324] Successfully allocated passive skill id: {}, name: X\n"
         (self.builds / "5b9x6007.raw.json").write_text((FIX / "profile_5b9x6007.json").read_text())
         with self.log.open("a") as f:
-            f.write(got.format("attack_speed25"))
+            f.write(got.format("attack_speed25") + LVL.format("mcrphase", "Shadow", 13))
         s = self.make()
         p = s.passive_progress()
         self.assertEqual((p.done, p.off_guide), (1, []))
+        s.passive_event(True, "attack_speed27")
+        s.passive_event(True, "armour_and_evasion5")
+        s.levelled(Character("mcrphase", "Shadow", 14))
         following = f"Passives 2/{p.total} - next: Attack Damage (toward Flow Like Water)"
-        self.assertEqual(s.passive_event(True, "attack_speed27"), following)
         self.assertEqual(s.passive_line(), following)
-        self.assertEqual(s.passive_event(True, "armour_and_evasion5"),
-                         "Not in the guide's tree: Armour and Evasion - next: Attack Damage (toward Flow Like Water)")
         rows = [r.text for r in self.actions(s, "Passive tree")]
         self.assertEqual(rows[0], f"2 of {p.total} guide nodes taken")
         self.assertIn("Next: Attack Damage", rows[1])
         self.assertIn("Not in the guide: Armour and Evasion", rows)
-        self.assertEqual(s.passive_event(False, "armour_and_evasion5"), following)
+        s.passive_event(False, "armour_and_evasion5")
+        self.assertEqual(s.passive_line(), following)
+        self.assertEqual(s.passive_progress().off_guide, [])
 
-    def test_a_recorded_pick_the_player_did_not_keep_can_be_removed_from_the_menu(self):
-        # The game logs a pick when it is clicked; cancelling it before applying logs nothing.
+    def test_a_clicked_pick_counts_only_once_something_follows_it(self):
+        # The game logs a pick at the click, before it is applied, and logs nothing when
+        # it is dropped: the newest pick stays the next one until a later event backs it.
         got = "2026/12/20 06:21:32 1 f4ab5b1d [INFO Client 324] Successfully allocated passive skill id: {}, name: X\n"
         (self.builds / "5b9x6007.raw.json").write_text((FIX / "profile_5b9x6007.json").read_text())
         with self.log.open("a") as f:
-            f.write(got.format("attack_speed25") + got.format("attack_speed27"))
+            f.write(got.format("attack_speed25") + got.format("attack_speed27") + got.format("attack_speed27"))
+        s = self.make()
+        p = s.passive_progress()
+        self.assertEqual((p.done, p.next[0].id), (1, "attack_speed27"))
+        self.assertEqual(s.passive_line(), f"Passives 1/{p.total} - next: Attack Damage, clicked but not "
+                                           "applied (toward Flow Like Water)")
+        who = s.character
+        s.levelled(Character(who.name, who.cls, who.level + 1))
+        self.assertEqual(s.passive_progress().done, 2)
+        self.assertNotIn("clicked", s.passive_line())
+        with self.log.open("a") as f:
+            f.write(LVL.format(who.name, who.cls, who.level + 1))
+        self.assertEqual(self.make().passive_progress().done, 2)
+
+    def test_a_recorded_pick_the_player_did_not_keep_can_be_removed_from_the_menu(self):
+        got = "2026/12/20 06:21:32 1 f4ab5b1d [INFO Client 324] Successfully allocated passive skill id: {}, name: X\n"
+        up = LVL.format("mcrphase", "Shadow", 13)
+        (self.builds / "5b9x6007.raw.json").write_text((FIX / "profile_5b9x6007.json").read_text())
+        with self.log.open("a") as f:
+            f.write(got.format("attack_speed25") + got.format("attack_speed27") + up)
         s = self.make()
         self.assertEqual(s.passive_progress().done, 2)
         row = next(r for r in self.actions(s, "Passive tree") if r.action)
@@ -197,8 +219,9 @@ class SessionTest(unittest.TestCase):
         self.assertEqual(self.make().passive_progress().done, 1)      # kept across a restart
         # Taking the node for real later counts again, now and after a restart.
         with self.log.open("a") as f:
-            f.write(got.format("attack_speed27"))
+            f.write(got.format("attack_speed27") + up)
         s.passive_event(True, "attack_speed27")
+        s.levelled(Character("mcrphase", "Shadow", 13))
         self.assertEqual(s.passive_progress().done, 2)
         self.assertEqual(self.make().passive_progress().done, 2)
 
