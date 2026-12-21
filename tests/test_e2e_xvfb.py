@@ -27,7 +27,7 @@ class EndToEndTest(unittest.TestCase):
         (work / "logs").mkdir()
         (work / "logs" / "Client.txt").write_text(
             "2026/12/20 04:00:46 1 ab [INFO Client 324] : mcrphase (Shadow) is now level 12\n")
-        (cfg / "config.toml").write_text(f'game_dir = "{work}"\nbuild = "5b9x6007"\n' + cls.SETTINGS)
+        (cfg / "config.toml").write_text(f'game_dir = "{work}"\nbuild = "5b9x6007"\nengine = false\n' + cls.SETTINGS)
         env = dict(os.environ, XDG_CONFIG_HOME=str(work / "cfg"), XDG_DATA_HOME=str(work / "data"),
                    PYTHONPATH=str(ROOT))
         setup = ("import json,sys;from pathlib import Path;"

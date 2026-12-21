@@ -16,6 +16,7 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(c.trigger, "hold")
         self.assertIsNone(c.level)
         self.assertEqual(c.panel_offset, (24, 0))
+        self.assertTrue(c.engine)
 
     def test_override(self):
         with tempfile.TemporaryDirectory() as d:

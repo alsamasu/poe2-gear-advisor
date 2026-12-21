@@ -5,11 +5,12 @@ typed to switch character or guide."""
 import dataclasses
 import json
 import shutil
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import gamble, guide_maxroll, passives, rules
+from . import engine, gamble, guide_maxroll, passives, rules
 from .advisor import Advisor, PanelModel, label
 from .build import Build
 from .character import Character, passive_history, roster
@@ -71,6 +72,9 @@ class Session:
         self._advisor: tuple[tuple, Advisor] | None = None
         self._history: dict[str, list[tuple[bool | None, str]]] = passive_history(log)
         self._plan: tuple[tuple, list[passives.Step], list[str], dict[int, str]] | None = None
+        self.engine: engine.Engine | None = None
+        self._loading = False
+        self._spawn = lambda fn, *a: threading.Thread(target=fn, args=a, daemon=True).start()
 
     # ------------------------------------------------------------------ state
     def _save(self) -> None:
@@ -128,6 +132,7 @@ class Session:
             cfg = dataclasses.replace(self.cfg, bracket=pin)
             ruleset = rules.load(self.builds_dir / f"{build.id}.rules.toml")
             self._advisor = (key, Advisor(cfg, self.gd, build, ruleset, self.data_dir, who))
+            self._advisor[1].compare = self.engine_compare
         return self._advisor[1]
 
     # ----------------------------------------------------------------- events
@@ -138,6 +143,7 @@ class Session:
         self._history.setdefault(who.name, []).append((None, ""))
         self.own = [who] + [c for c in self.own if c.name != who.name]
         after = self.character
+        self.engine_warm()
         if before is None or after.name != before.name:
             return self.describe()
         return None
@@ -159,7 +165,49 @@ class Session:
 
     def evaluate(self, raw: str | None, now: float | None = None, zone: str | None = None) -> PanelModel:
         advisor = self.advisor
-        return advisor.evaluate(raw, now, zone) if advisor else self._missing()
+        if advisor is None:
+            return self._missing()
+        model = advisor.evaluate(raw, now, zone)
+        self.engine_warm()      # a hover over worn gear changes what the engine compares against
+        return model
+
+    # ----------------------------------------------------------------- engine
+    def attach_engine(self, running: engine.Engine) -> None:
+        self.engine = running
+        self.engine_warm()
+
+    def engine_warm(self) -> None:
+        """Have the engine load the character as it is now, in the background: loading
+        takes seconds and a hover must not wait for it."""
+        running = self.engine
+        if running is None or not running.ready or self._loading:
+            return
+        who = self.engine_character()
+        if who is None or running.holds(who):
+            return
+
+        def load():
+            try:
+                running.load(who)
+            finally:
+                self._loading = False
+        self._loading = True
+        self._spawn(load)
+
+    def engine_compare(self, slot: str, raw: str) -> tuple[dict, dict, str | None] | None:
+        """What the engine says of this item in this slot, or None when it has not got
+        the character as it is now or cannot read what is worn there."""
+        running = self.engine
+        if running is None or not running.ready:
+            return None
+        who = self.engine_character()
+        if who is None or not running.holds(who):
+            self.engine_warm()
+            return None
+        if slot in running.skipped:
+            return None
+        answer = running.compare(slot, raw)
+        return (*answer, running.skill) if answer else None
 
     def mark(self, raw: str | None, now: float | None = None) -> PanelModel:
         advisor = self.advisor
@@ -187,6 +235,28 @@ class Session:
                 steps, share, chosen = [], [], {}
             self._plan = (key, steps, share, chosen)
         return self._plan[1]
+
+    def engine_character(self) -> dict | None:
+        """The followed character as the calculation engine needs it: what the tool knows
+        of it, with gems and attribute choices taken from the guide."""
+        who, build, advisor = self.character, self.build, self.advisor
+        if who is None or build is None or advisor is None:
+            return None
+        self._passive_plan()
+        bracket = advisor.bracket()
+        profile = bracket.profile if bracket else (build.brackets[0].profile if build.brackets else "")
+        try:
+            raw = json.loads((self.builds_dir / f"{build.id}.raw.json").read_text())
+            skills = passives.skill_groups(raw, profile, who.level)
+        except (OSError, ValueError):
+            skills = []
+        held = self._held()
+        chosen = self._plan[3] if self._plan else {}
+        items = {engine.SLOTS[slot]: worn[0].raw for slot, worn in advisor.store.all().items()
+                 if slot in engine.SLOTS and worn[0].raw}
+        return {"class": who.cls, "level": who.level, "nodes": sorted(held),
+                "attributes": {str(n): a for n, a in chosen.items() if n in held},
+                "items": items, "skills": skills}
 
     def _held(self) -> set[int]:
         """Node numbers the followed character has."""
@@ -255,6 +325,7 @@ class Session:
         if who is None:
             return None
         self._history.setdefault(who.name, []).append((taken, node_id))
+        self.engine_warm()
         found = self.passive_progress()
         if found is None:
             return None

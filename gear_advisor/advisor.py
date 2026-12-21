@@ -3,7 +3,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import basecheck, derive, rules as rules_mod
+from . import basecheck, derive, engine, rules as rules_mod
 from .build import Bracket, Build, SlotSpec
 from .character import Character
 from .config import Config
@@ -59,6 +59,9 @@ class Advisor:
         self._store_dir = store_dir
         self.character: Character | None = None
         self.store: EquippedStore
+        # Set when the calculation engine is available: (engine slot, copied text) ->
+        # (numbers as worn, numbers with the item, main skill name), or None.
+        self.compare = None
         self.set_character(character)
 
     def set_character(self, character: Character | None) -> None:
@@ -160,8 +163,14 @@ class Advisor:
 
         slot, (worn_item, worn_time), new_score, old_score, verdict_ = max(compared, key=rank)
         paired = len(slots) > 1
+        judged = self._engine_outcomes(item, [c[0] for c in compared])
+        if judged:
+            slot = max(judged, key=lambda s: engine.rank(judged[s][0]))
+            _, (worn_item, worn_time), new_score, old_score, verdict_ = next(c for c in compared if c[0] == slot)
         spec = specs[slot]
-        if not spec.priorities:
+        if judged:
+            headline = self._engine_headline(judged[slot][0], slot, paired)
+        elif not spec.priorities:
             headline = f"The guide ranks no stats for {label(slot)}"
         else:
             headline = self._headline(verdict_, slot, paired)
@@ -176,6 +185,9 @@ class Advisor:
                 entry = next((c for c in compared if c[0] == other), None)
                 if entry is None:
                     others.append(f"{label(other)}: nothing recorded")
+                elif judged:
+                    outcome = judged[other][0]
+                    others.append(f"{label(other)}: {outcome.kind} ({engine.numbers(outcome)})")
                 elif entry[4].pct is None:
                     others.append(f"{label(other)}: UPGRADE (yours scores 0)")
                 else:
@@ -190,6 +202,13 @@ class Advisor:
             if as_worn.pct is not None:
                 model.extra.append(f"as worn today: {_pct(as_worn.pct)}, "
                                    f"sockets {item.sockets} vs {worn_item.sockets}")
+        if judged:
+            _, base, new, skill = judged[slot]
+            model.extra.append(f"Damage ({skill or 'main skill'}): "
+                               f"{base.get(engine.DAMAGE, 0):,.0f} to {new.get(engine.DAMAGE, 0):,.0f}")
+            model.extra.append(f"Effective health: {base.get(engine.TOUGHNESS, 0):,.0f} "
+                               f"to {new.get(engine.TOUGHNESS, 0):,.0f}")
+            model.extra.append("Judged by Path of Building with the guide's gems")
         self._loss_lines(model, item, worn_item, slot, level)
         self._common_lines(model, item, worn_item, slot, spec, level, new_score)
         age = now - worn_time
@@ -199,6 +218,28 @@ class Advisor:
         return model
 
     # ------------------------------------------------------------------ helpers
+    def _engine_outcomes(self, item: Item, slots: list[str]) -> dict[str, tuple]:
+        """The engine's judgement of the item in each of these slots; empty unless it
+        could judge every one, so that paired slots are never ranked on mixed evidence."""
+        if self.compare is None or not item.raw:
+            return {}
+        judged = {}
+        for slot in slots:
+            answer = self.compare(engine.SLOTS[slot], item.raw) if slot in engine.SLOTS else None
+            if answer is None:
+                return {}
+            base, new, skill = answer
+            judged[slot] = (engine.judge(base, new, self.cfg.sidegrade_pct), base, new, skill)
+        return judged
+
+    @staticmethod
+    def _engine_headline(outcome: engine.Outcome, slot: str, paired: bool) -> str:
+        if not paired:
+            return engine.headline(outcome)
+        if outcome.kind == "UPGRADE":
+            return f"Replace {label(slot)}: {engine.numbers(outcome)}"
+        return f"{outcome.kind} vs {label(slot)}: {engine.numbers(outcome)}"
+
     @staticmethod
     def _has_runes(item: Item) -> bool:
         return any(m.kind == "rune" for m in item.mods)

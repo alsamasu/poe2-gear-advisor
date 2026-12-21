@@ -184,6 +184,70 @@ class SessionTest(unittest.TestCase):
         self.assertEqual(s.passive_line(), following)
         self.assertEqual(s.passive_progress().off_guide, [])
 
+    def test_the_character_sent_to_the_engine(self):
+        got = "2026/12/20 06:21:32 1 f4ab5b1d [INFO Client 324] Successfully allocated passive skill id: {}, name: X\n"
+        (self.builds / "5b9x6007.raw.json").write_text((FIX / "profile_5b9x6007.json").read_text())
+        with self.log.open("a") as f:
+            f.write(got.format("attack_speed25") + LVL.format("mcrphase", "Shadow", 13))
+        s = self.make()
+        worn = item("Linen Belt", name="Worn Belt")
+        worn.raw = "Item Class: Belts\nWorn Belt"
+        s.advisor.store.mark(worn, ["Belt"], 1000.0)
+        flask = item("Linen Belt", name="A Flask")
+        flask.raw = "flask text"
+        s.advisor.store.mark(flask, ["Flask1"], 1000.0)
+        c = s.engine_character()
+        self.assertEqual((c["class"], c["level"]), ("Shadow", 13))
+        self.assertEqual(c["nodes"], [GD.passives.by_id("attack_speed25").hash])
+        self.assertEqual(c["items"], {"Belt": "Item Class: Belts\nWorn Belt"})
+        self.assertEqual(c["skills"][0][0]["id"], "Metadata/Items/Gems/SkillGemViperStrike")
+        self.assertIsInstance(c["attributes"], dict)
+
+    def engine_session(self, mode="ok"):
+        import sys
+        from gear_advisor import engine
+        e = engine.Engine([sys.executable, str(FIX / "engine" / "fake_worker.py"), mode])
+        self.addCleanup(e.close)
+        e.start()
+        s = self.make()
+        s._spawn = lambda fn, *a: fn(*a)       # load at once instead of in the background
+        s.attach_engine(e)
+        return s, e
+
+    def test_the_engine_judges_once_it_holds_the_character(self):
+        raw = (SYNTH / "jacket_rare_plain.txt").read_text()
+        s, e = self.engine_session()
+        self.assertEqual(e.loads, 1)                     # warmed as soon as it is attached
+        s.evaluate(raw, 1000.0, zone="worn-left")        # what is worn changes the character
+        self.assertEqual(e.loads, 2)
+        m = s.evaluate(raw + "\ndps=150 ehp=1000", 1001.0)
+        self.assertEqual(m.headline, "UPGRADE: damage +50%, toughness +0%")
+        self.assertEqual(e.loads, 2)
+
+    def test_a_hover_is_not_held_up_while_the_engine_loads(self):
+        raw = (SYNTH / "jacket_rare_plain.txt").read_text()
+        s, e = self.engine_session()
+        pending = []
+        s._spawn = lambda fn, *a: pending.append((fn, a))
+        s.evaluate(raw, 1000.0, zone="worn-left")
+        m = s.evaluate(raw + "\ndps=150 ehp=1000", 1001.0)
+        self.assertNotIn("damage", m.headline)           # guide rows meanwhile
+        self.assertEqual(len(pending), 1)                # one load queued, not one per hover
+        fn, a = pending.pop()
+        fn(*a)
+        self.assertIn("damage +50%", s.evaluate(raw + "\ndps=150 ehp=1000", 1002.0).headline)
+
+    def test_no_engine_verdict_against_a_worn_item_the_engine_could_not_read(self):
+        raw = (SYNTH / "jacket_rare_plain.txt").read_text()
+        s, e = self.engine_session()
+        s.evaluate(raw, 1000.0, zone="worn-left")
+        e.skipped = ["Body Armour"]
+        self.assertNotIn("damage", s.evaluate(raw + "\ndps=150 ehp=1000", 1001.0).headline)
+
+    def test_no_engine_character_without_a_guide(self):
+        self.log.write_text(LVL.format("someone", "Monk", 5))
+        self.assertIsNone(self.make().engine_character())
+
     def test_a_clicked_pick_counts_only_once_something_follows_it(self):
         # The game logs a pick at the click, before it is applied, and logs nothing when
         # it is dropped: the newest pick stays the next one until a later event backs it.

@@ -115,6 +115,15 @@ class AttributeTest(unittest.TestCase):
         self.assertEqual(passives.gem_weights(RAW, "Leveling", GD.gems), self.WEIGHTS)
         self.assertEqual(passives.gem_weights(RAW, "Nope", GD.gems), {})
 
+    def test_the_guides_gem_groups_for_a_level(self):
+        early = passives.skill_groups(RAW, "Leveling", 12)
+        self.assertEqual(early[0][0], {"id": "Metadata/Items/Gems/SkillGemViperStrike", "level": early[0][0]["level"]})
+        self.assertEqual(len(early), 8)
+        later = passives.skill_groups(RAW, "Leveling", 20)
+        self.assertEqual(later[0][0]["id"], "Metadata/Items/Gems/SkillGemShadowExtraction")
+        self.assertTrue(passives.skill_groups(RAW, "Leveling", 99)[3][0]["id"].endswith("SkillGemShadowAssault"))
+        self.assertEqual(passives.skill_groups(RAW, "Nope", 12), [])
+
     def test_attribute_points_are_shared_out_in_proportion(self):
         got = passives.attribute_schedule(self.WEIGHTS, 8)
         self.assertEqual([a[0] for a in got], list("DIDSDIDI"))

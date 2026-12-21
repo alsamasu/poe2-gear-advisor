@@ -174,6 +174,30 @@ def gem_weights(raw_profile: dict, profile_name: str, gems: dict[str, dict]) -> 
     return total
 
 
+def skill_groups(raw_profile: dict, profile_name: str, level: int) -> list[list[dict]]:
+    """The guide's skill setup for a character of this level: one list per skill, the
+    skill gem first and its supports after, each as {"id", "level"}."""
+    data = raw_profile.get("data") or {}
+    if isinstance(data, str):
+        data = json.loads(data)
+    for prof in data.get("profiles", []):
+        if prof.get("name") != profile_name:
+            continue
+        steps = (prof.get("skills") or {}).get("steps") or []
+        if not steps:
+            return []
+        reached = [s for s in steps if ((s.get("buildMetadata") or {}).get("minLevel") or 1) <= level]
+        step = reached[-1] if reached else steps[0]
+        groups = []
+        for skill in step.get("skills") or []:
+            gems = [{"id": g["id"], "level": int(g.get("level") or 1)}
+                    for g in skill.get("gems") or [] if g.get("id")]
+            if gems:
+                groups.append(gems)
+        return groups
+    return []
+
+
 def attribute_schedule(weights: dict[str, int], count: int) -> list[str]:
     """Which attribute each attribute node should give, first node first, so that the
     points are shared out in proportion to what the gems ask for at every stage."""

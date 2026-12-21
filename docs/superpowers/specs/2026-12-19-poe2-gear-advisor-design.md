@@ -411,3 +411,37 @@ the published passive tree data links the two.
   do not buy them.
 - The log has no character on passive lines: they go to the own character that levelled last.
 - Skill gems were asked for and then dropped by the player the same day.
+
+## Addition 2026-12-20: Path of Building decides the verdict
+
+**Why.** The weighted guide rows cannot tell whether 119 evasion beats 53 evasion with
+25 energy shield, or what a bow's accuracy is worth. Path of Building's calculation
+engine can, so it decides the verdict; the guide rows stay as the detail underneath.
+
+**Approaches considered.**
+1. The tool builds the character itself: level and class from the log, passives from
+   the log, worn items from hovers, gems and attribute choices from the guide. No login.
+   Chosen (approved 2026-12-20).
+2. The player imports the character in Path of Building and the tool reads the saved
+   build. Accurate gems, but a manual step. Deferred: later its gems and attribute
+   choices may replace the guide's.
+3. The tool logs in to GGG with Path of Building's registration. Rejected: not ours to use.
+
+**Design.**
+- Engine files (Path of Building for PoE2 at a pinned release, and the LuaJIT commit it
+  is built against) are downloaded on first run into the data directory, like game data.
+  LuaJIT is compiled there; without a compiler the engine stays off.
+- A worker process keeps the engine loaded. The tool sends it the character (class,
+  level, held passives, attribute choices from the guide, worn items as copied text, the
+  guide's skill groups) and then one item per hover; it answers with the character's
+  numbers with and without the item.
+- Verdict: damage is the main skill's combined damage per second, toughness is effective
+  health. UPGRADE when one rises by more than the sidegrade margin and the other does
+  not fall by more than it; WORSE for the reverse; MIXED when they pull opposite ways;
+  SIDEGRADE when both stay inside the margin. No exchange rate between the two.
+- The panel says the gems are the guide's. Gem levels are capped to what the character's
+  level allows.
+- Anything the engine cannot do (not installed, still starting, slot it does not model,
+  item it cannot read, timeout) falls back to the guide-row verdict, never to silence.
+
+**Not in this step.** Windows packaging of the engine; reading a Path of Building import.

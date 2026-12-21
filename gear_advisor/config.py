@@ -26,6 +26,7 @@ class Config:
     trigger: str = "hold"
     copy_key: str = "auto"            # "auto" finds the keystroke the game answers to
     game_dir: Path = GAME_DIR
+    engine: bool = True               # let Path of Building's engine decide verdicts
 
 
 def config_dir(platform: str = sys.platform, env=os.environ, kind=Path) -> Path:

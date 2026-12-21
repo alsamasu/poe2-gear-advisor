@@ -5,7 +5,7 @@ import threading
 import time
 import traceback
 
-from . import cli, config, gamble, gamedata, layout
+from . import cli, config, engine, gamble, gamedata, layout
 from .advisor import PanelModel
 from .character import LogTail
 from .session import MenuRow, Session
@@ -55,6 +55,23 @@ class App:
         self._hide_timer = 0
         self._last_item: str | None = None
         self._busy = False
+        self._engine: engine.Engine | None = None
+        if cfg.engine and sys.platform != "win32":
+            # Fetching and starting the engine takes from seconds to minutes; verdicts
+            # come from the guide rows until it is attached.
+            threading.Thread(target=self._bring_up_engine, daemon=True).start()
+
+    def _bring_up_engine(self) -> None:
+        def say(line: str) -> None:
+            print(f"poe2-gear-advisor: {line}", file=sys.stderr, flush=True)
+        running = engine.bring_up(config.data_dir() / "engine", say)
+        if running is not None:
+            self._engine = running
+            GLib.idle_add(self._attach_engine, running)
+
+    def _attach_engine(self, running: engine.Engine) -> bool:
+        self.session.attach_engine(running)
+        return False
 
     def _copy_settled(self, name: str) -> None:
         print(f"poe2-gear-advisor: copy keystroke settled: {name}", file=sys.stderr, flush=True)
@@ -267,6 +284,8 @@ class App:
                 GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, sig, self._quit)
         print(f"poe2-gear-advisor running: {self.session.describe()}", file=sys.stderr, flush=True)
         Gtk.main()
+        if self._engine is not None:
+            self._engine.close()
         return self.exit_code
 
     @staticmethod

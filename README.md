@@ -122,6 +122,24 @@ Crafting advice lives in `~/.config/poe2-gear-advisor/builds/<id>.rules.toml` an
 text you can edit. It holds what the guide's prose says about orbs; the tool adds nothing
 of its own.
 
+## How an item is judged
+
+Path of Building's calculation engine decides the verdict. The tool gives it your
+character (level and class from the game log, passives from the log, the gear you have
+hovered while worn) with the guide's gems and attribute choices, then asks what the
+hovered item would change. The headline shows two numbers: damage of the main skill and
+toughness (effective health). UPGRADE means one rises by more than `sidegrade_pct` and
+the other does not fall by more than it; WORSE is the reverse; MIXED means they pull
+opposite ways; SIDEGRADE means neither moves much. The guide's ranked stats are listed
+underneath.
+
+The engine (Path of Building for PoE2, MIT licence, and the LuaJIT it needs) is fetched
+on first start into `~/.local/share/poe2-gear-advisor/engine/`: a download of about
+500 MB of which 80 MB is kept, and a short compile that needs `make` and a C compiler.
+Until it is ready, and for anything it cannot judge (flasks, charms, an item it cannot
+read), the verdict comes from the guide's ranked stats alone. `engine = false` in the
+settings turns it off. It is not part of the Windows build yet.
+
 ## When a verdict looks wrong
 
 Every item you evaluate is appended to
@@ -162,3 +180,6 @@ game window; it is skipped when `xvfb-run`, `xdotool` or `xprop` is missing.
   on the clipboard come back as plain text or not at all.
 - The keys do nothing while another modifier (Alt, Shift) is held.
 - Only Maxroll guides can be imported.
+- Damage is worked out with the guide's gems for your level, not the gems you have
+  socketed, and with the guide's attribute choices.
+- The engine uses Path of Building's default enemy and no flask, charge or buff settings.

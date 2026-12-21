@@ -324,3 +324,81 @@ class AdvisorTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EngineVerdictTest(unittest.TestCase):
+    """With the calculation engine attached, its numbers decide; the guide rows stay."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.adv = Advisor(Config(), GD, BUILD, RULES, Path(self.tmp.name), ME)
+        self.asked = []
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def engine(self, answers):
+        """answers: engine slot -> (damage, toughness) with the new item; base is 100/1000."""
+        def compare(slot, raw):
+            self.asked.append((slot, raw))
+            if slot not in answers:
+                return None
+            dps, ehp = answers[slot]
+            return ({"CombinedDPS": 100.0, "TotalEHP": 1000.0},
+                    {"CombinedDPS": float(dps), "TotalEHP": float(ehp)}, "Ethereal Knives")
+        self.adv.compare = compare
+
+    def see(self, it):
+        it.raw = it.raw or f"raw of {it.name}"
+        return self.adv.evaluate_item(it, 1000.0)
+
+    def test_the_engine_overrules_the_guide_rows(self):
+        self.adv.store.mark(belt(10), ["Belt"], 1000.0)
+        self.engine({"Belt": (100, 800)})
+        m = self.see(belt(20, name="More Life"))
+        self.assertEqual(m.headline, "WORSE: damage +0%, toughness -20%")
+        self.assertEqual(self.asked, [("Belt", "raw of More Life")])
+        self.assertEqual(m.rows[0].arrow, "^")
+        self.assertIn("Damage (Ethereal Knives): 100 to 100", m.extra)
+        self.assertIn("Effective health: 1,000 to 800", m.extra)
+        self.assertIn("Judged by Path of Building with the guide's gems", m.extra)
+
+    def test_mixed_when_they_pull_opposite_ways(self):
+        self.adv.store.mark(belt(10), ["Belt"], 1000.0)
+        self.engine({"Belt": (130, 800)})
+        self.assertEqual(self.see(belt(20)).headline, "MIXED: damage +30%, toughness -20%")
+
+    def test_falls_back_to_the_guide_rows_when_the_engine_cannot_say(self):
+        self.adv.store.mark(belt(10), ["Belt"], 1000.0)
+        self.engine({})
+        m = self.see(belt(20))
+        self.assertEqual(m.headline, "UPGRADE +100% vs equipped")
+        self.assertNotIn("Judged by Path of Building with the guide's gems", m.extra)
+
+    def test_paired_slots_take_the_engines_best_swap(self):
+        self.adv.store.mark(ring(2, "Weak"), ["Ring"], 1000.0)
+        self.adv.store.mark(ring(6, "Strong"), ["Ring2"], 1000.0)
+        self.engine({"Ring 1": (90, 1000), "Ring 2": (120, 1000)})
+        m = self.see(ring(4, "Mid"))
+        self.assertEqual((m.headline, m.alt), ("Replace Ring 2: damage +20%, toughness +0%",
+                                               "Ring: WORSE (damage -10%, toughness +0%)"))
+        self.assertEqual(m.rows[2].old, "6")
+
+    def test_paired_slots_with_no_upgrade(self):
+        self.adv.store.mark(ring(2, "Weak"), ["Ring"], 1000.0)
+        self.adv.store.mark(ring(6, "Strong"), ["Ring2"], 1000.0)
+        self.engine({"Ring 1": (90, 1000), "Ring 2": (80, 1000)})
+        m = self.see(ring(4, "Mid"))
+        self.assertEqual(m.headline, "WORSE vs Ring: damage -10%, toughness +0%")
+
+    def test_a_paired_slot_the_engine_cannot_judge_falls_back_entirely(self):
+        self.adv.store.mark(ring(2, "Weak"), ["Ring"], 1000.0)
+        self.adv.store.mark(ring(6, "Strong"), ["Ring2"], 1000.0)
+        self.engine({"Ring 1": (90, 1000)})
+        self.assertEqual(self.see(ring(4, "Mid")).headline, "Replace Ring: +100%")
+
+    def test_the_engine_is_not_asked_about_an_item_with_no_copied_text(self):
+        self.adv.store.mark(belt(10), ["Belt"], 1000.0)
+        self.engine({"Belt": (100, 800)})
+        self.assertEqual(self.adv.evaluate_item(belt(20), 1000.0).headline, "UPGRADE +100% vs equipped")
+        self.assertEqual(self.asked, [])
