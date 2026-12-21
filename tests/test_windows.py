@@ -44,7 +44,7 @@ class WaiterTest(unittest.TestCase):
     def test_starts_the_tool_when_the_game_appears_and_notes_where_the_game_is(self):
         runs, saved, _ = self.run_waiter([winmain.QUIT], game=(False, False, True, True))
         self.assertEqual(runs, [["tool.exe", "run", "--with-game"]])
-        self.assertEqual(saved, r"D:\G\Path of Exile 2")
+        self.assertEqual(PureWindowsPath(saved), PureWindowsPath(r"D:\G\Path of Exile 2"))
 
     def test_waits_again_after_the_game_closes_and_stops_when_told_to_quit(self):
         runs, _, _ = self.run_waiter([0, 0, winmain.QUIT])

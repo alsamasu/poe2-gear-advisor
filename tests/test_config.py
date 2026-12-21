@@ -1,3 +1,4 @@
+import sys
 import os
 import tempfile
 import unittest
@@ -31,6 +32,7 @@ class ConfigTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "decya"):
                 config.load(p)
 
+    @unittest.skipIf(sys.platform == "win32", "these folders are used on Linux only")
     def test_xdg(self):
         with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": "/tmp/x", "XDG_DATA_HOME": "/tmp/y"}):
             self.assertEqual(config.config_dir(), Path("/tmp/x/poe2-gear-advisor"))

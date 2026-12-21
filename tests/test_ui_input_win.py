@@ -66,8 +66,9 @@ class KeyNamesTest(unittest.TestCase):
             key_codes("Control+nosuchkey")
 
     def test_game_folder_is_where_the_running_game_is(self):
-        self.assertEqual(str(game_dir_from_exe(r"D:\Games\Path of Exile 2\PathOfExileSteam.exe")),
-                         r"D:\Games\Path of Exile 2")
+        from pathlib import PureWindowsPath
+        self.assertEqual(game_dir_from_exe(r"D:\Games\Path of Exile 2\PathOfExileSteam.exe"),
+                         PureWindowsPath(r"D:\Games\Path of Exile 2"))
 
 
 class HoldTest(unittest.TestCase):
