@@ -12,11 +12,12 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-# The engine release and the LuaJIT commit that release is built against. The engine is
-# written in that LuaJIT's dialect, so the system's own LuaJIT cannot run it.
-POB_TAG = "v0.27.0"
+# The engine (release v0.27.0) and the LuaJIT commit that release is built against, both
+# by commit so that what is downloaded and run cannot change under the same name. The
+# engine is written in that LuaJIT's dialect, so the system's own LuaJIT cannot run it.
+POB_COMMIT = "fe64d19f40608af7595d4a737441c7651aa33e2f"
 LUAJIT_COMMIT = "2460b3ff93a1c955de3d62cfc825de7d68dc272e"
-POB_URL = f"https://codeload.github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tar.gz/refs/tags/{POB_TAG}"
+POB_URL = f"https://codeload.github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tar.gz/{POB_COMMIT}"
 LUAJIT_URL = f"https://codeload.github.com/LuaJIT/LuaJIT/tar.gz/{LUAJIT_COMMIT}"
 WORKER = Path(__file__).with_name("pob_worker.lua")
 _MARK = "engine.json"
@@ -199,7 +200,7 @@ def installed(directory: Path) -> bool:
         mark = json.loads((directory / _MARK).read_text())
     except (OSError, ValueError):
         return False
-    return mark == {"pob": POB_TAG, "luajit": LUAJIT_COMMIT}
+    return mark == {"pob": POB_COMMIT, "luajit": LUAJIT_COMMIT}
 
 
 def _open(url: str):
@@ -230,7 +231,7 @@ def install(directory: Path, fetch=_open, run=subprocess.run) -> None:
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     shutil.copy2(source / "src" / "luajit", part / "luajit")
     shutil.rmtree(build)
-    (part / _MARK).write_text(json.dumps({"pob": POB_TAG, "luajit": LUAJIT_COMMIT}))
+    (part / _MARK).write_text(json.dumps({"pob": POB_COMMIT, "luajit": LUAJIT_COMMIT}))
     shutil.rmtree(directory, ignore_errors=True)
     part.replace(directory)
 

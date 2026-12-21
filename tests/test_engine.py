@@ -121,7 +121,7 @@ class InstallTest(unittest.TestCase):
                 calls.append("install")
                 directory.mkdir()
                 (directory / "engine.json").write_text(
-                    '{"pob": "%s", "luajit": "%s"}' % (engine.POB_TAG, engine.LUAJIT_COMMIT))
+                    '{"pob": "%s", "luajit": "%s"}' % (engine.POB_COMMIT, engine.LUAJIT_COMMIT))
 
             e = engine.bring_up(d, said.append, install=install, open_=lambda _: fake())
             self.addCleanup(e.close)
@@ -136,6 +136,12 @@ class InstallTest(unittest.TestCase):
             self.assertIsNone(engine.bring_up(Path(tmp) / "other", said.append, install=broken,
                                               open_=lambda _: fake()))
         self.assertTrue(any("no compiler" in line for line in said))
+
+    def test_downloads_are_pinned_to_exact_commits(self):
+        import re
+        for url in (engine.POB_URL, engine.LUAJIT_URL):
+            self.assertRegex(url, r"^https://codeload\.github\.com/[\w./-]+/tar\.gz/[0-9a-f]{40}$")
+        self.assertTrue(re.fullmatch(r"[0-9a-f]{40}", engine.POB_COMMIT))
 
     def test_slots_the_engine_models(self):
         self.assertEqual(engine.SLOTS["BodyArmour"], "Body Armour")
