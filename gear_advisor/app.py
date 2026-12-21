@@ -56,7 +56,7 @@ class App:
         self._last_item: str | None = None
         self._busy = False
         self._engine: engine.Engine | None = None
-        if cfg.engine and sys.platform != "win32":
+        if cfg.engine:
             # Fetching and starting the engine takes from seconds to minutes; verdicts
             # come from the guide rows until it is attached.
             threading.Thread(target=self._bring_up_engine, daemon=True).start()
@@ -64,7 +64,7 @@ class App:
     def _bring_up_engine(self) -> None:
         def say(line: str) -> None:
             print(f"poe2-gear-advisor: {line}", file=sys.stderr, flush=True)
-        running = engine.bring_up(config.data_dir() / "engine", say)
+        running = engine.bring_up(engine.locate(config.data_dir(), cli.program_dir()), say)
         if running is not None:
             self._engine = running
             GLib.idle_add(self._attach_engine, running)

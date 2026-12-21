@@ -19,20 +19,25 @@ jobs:
           update: true
           install: >-
             zip
+            make
+            mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-python
             mingw-w64-ucrt-x86_64-python-gobject
             mingw-w64-ucrt-x86_64-python-cairo
             mingw-w64-ucrt-x86_64-gtk3
             mingw-w64-ucrt-x86_64-pyinstaller
       - name: Tests that do not need a Linux display
-        run: python -m unittest tests.test_ui_input_win tests.test_windows tests.test_passives tests.test_session tests.test_scoring tests.test_gamble tests.test_config tests.test_layout tests.test_app_passives
+        run: python -m unittest tests.test_ui_input_win tests.test_windows tests.test_passives tests.test_session tests.test_scoring tests.test_gamble tests.test_config tests.test_layout tests.test_app_passives tests.test_engine tests.test_advisor
       - name: Build
         run: cd packaging && pyinstaller --noconfirm --distpath ../dist --workpath ../build gear-advisor.spec
-      - name: The packaged program runs, reaches the game data and draws
+      - name: Calculation engine to ship with the program
+        run: python -m gear_advisor fetch-engine dist/poe2-gear-advisor/engine
+      - name: The packaged program runs, reaches the game data, draws and starts its engine
         run: |
           export APPDATA="$PWD/smoke/roaming" LOCALAPPDATA="$PWD/smoke/local"
           ./dist/poe2-gear-advisor/poe2-gear-advisor-cli.exe update-data
-          ./dist/poe2-gear-advisor/poe2-gear-advisor-cli.exe selftest
+          ./dist/poe2-gear-advisor/poe2-gear-advisor-cli.exe selftest | tee selftest.txt
+          grep -q "engine: ready" selftest.txt
       - name: Portable zip
         run: |
           VERSION="${GITHUB_REF_NAME#v}"; [ "$GITHUB_REF_TYPE" = tag ] || VERSION="0.0.0-dev"

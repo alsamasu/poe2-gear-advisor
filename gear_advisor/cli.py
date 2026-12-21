@@ -22,6 +22,29 @@ USAGE = """usage: gear-advisor <command>
 PROJECT_BUILDS = Path(__file__).resolve().parent.parent / "builds"
 
 
+def program_dir() -> Path | None:
+    """The packaged program's own folder; None when run from source."""
+    return Path(sys.executable).parent if getattr(sys, "frozen", False) else None
+
+
+def engine_selftest() -> tuple[bool, str]:
+    """Start the calculation engine where one is installed and load a bare character."""
+    from . import engine
+    where = engine.locate(config.data_dir(), program_dir())
+    if not engine.installed(where):
+        return True, "engine: not installed"
+    running = engine.open_engine(where)
+    try:
+        if not running.start():
+            return False, f"engine: did not start ({running.error})"
+        bare = {"class": "Monk", "level": 1, "nodes": [], "attributes": {}, "items": {}, "skills": []}
+        if not running.load(bare):
+            return False, f"engine: could not load a character ({running.error})"
+        return True, f"engine: ready ({where})"
+    finally:
+        running.close()
+
+
 class Setup(Exception):
     """Something the player has to do first."""
 
@@ -163,8 +186,10 @@ def cmd_selftest() -> int:
             passive_map.render_png(tree, set(), [tree.by_hash(n) for n in tree.numbers()[:3]],
                                    str(Path(directory) / "map.png"))
     ui_panel.Panel().destroy()
-    print(f"selftest ok: text drawn ({size} bytes), window made, passive tree {'read' if tree else 'absent'}")
-    return 0
+    good, engine_line = engine_selftest()
+    print(f"selftest {'ok' if good else 'FAILED'}: text drawn ({size} bytes), window made, "
+          f"passive tree {'read' if tree else 'absent'}; {engine_line}")
+    return 0 if good else 1
 
 
 def _read(source: str) -> str:
@@ -195,6 +220,12 @@ def main(argv: list[str] | None = None, fetch=None) -> int:
             text = _read(args[0])
             model = adv.evaluate(text) if command == "eval" else adv.mark_equipped(text)
             print(render(model))
+            return 0
+        if command == "fetch-engine" and len(args) == 1:
+            # Used when packaging: builds the engine folder that ships with the program.
+            from . import engine
+            engine.install(Path(args[0]).resolve())
+            print(f"Engine saved to {args[0]}")
             return 0
         if command == "selftest" and not args:
             return cmd_selftest()

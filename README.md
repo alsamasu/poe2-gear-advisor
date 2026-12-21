@@ -138,7 +138,7 @@ on first start into `~/.local/share/poe2-gear-advisor/engine/`: a download of ab
 500 MB of which 80 MB is kept, and a short compile that needs `make` and a C compiler.
 Until it is ready, and for anything it cannot judge (flasks, charms, an item it cannot
 read), the verdict comes from the guide's ranked stats alone. `engine = false` in the
-settings turns it off. It is not part of the Windows build yet.
+settings turns it off. The Windows build ships with the engine inside its folder.
 
 ## When a verdict looks wrong
 

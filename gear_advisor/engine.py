@@ -6,6 +6,7 @@ import os
 import queue
 import shutil
 import subprocess
+import sys
 import tarfile
 import threading
 import urllib.request
@@ -88,9 +89,12 @@ class Engine:
         """Blocks until the engine has loaded; a few seconds for the real one."""
         with self._lock:
             try:
+                # No console window for the worker on Windows.
+                flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
                 self._proc = subprocess.Popen(self._command, cwd=self._cwd, env=self._env, text=True,
                                               encoding="utf-8", stdin=subprocess.PIPE,
-                                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                              creationflags=flags)
             except OSError as exc:
                 self.error = str(exc)
                 return False
@@ -186,6 +190,8 @@ def wanted(member: str) -> str | None:
     parts = PurePosixPath(member).parts[1:]
     if not parts or member.startswith("/") or ".." in parts:
         return None
+    if parts == ("LICENSE.md",):
+        return "LICENSE-PathOfBuilding.md"
     if parts[:2] == ("runtime", "lua") and len(parts) > 2:
         return "/".join(("lua",) + parts[2:])
     if parts[0] != "src" or len(parts) < 2 or parts[1] == "Export":
@@ -193,6 +199,19 @@ def wanted(member: str) -> str | None:
     if parts[1] == "TreeData" and not member.endswith(".lua"):
         return None
     return "/".join(parts)
+
+
+def binaries(platform: str = sys.platform) -> list[str]:
+    """The built LuaJIT's files, the program first."""
+    return ["luajit.exe", "lua51.dll"] if platform == "win32" else ["luajit"]
+
+
+def locate(data: Path, program: Path | None) -> Path:
+    """Where the engine is: shipped next to the packaged program when it is complete
+    there, else the folder it is downloaded into."""
+    if program is not None and installed(program / "engine"):
+        return program / "engine"
+    return data / "engine"
 
 
 def installed(directory: Path) -> bool:
@@ -229,7 +248,9 @@ def install(directory: Path, fetch=_open, run=subprocess.run) -> None:
     source = next(build.iterdir())
     run(["make", "-C", str(source), f"-j{os.cpu_count() or 2}"], check=True,
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    shutil.copy2(source / "src" / "luajit", part / "luajit")
+    for name in binaries():
+        shutil.copy2(source / "src" / name, part / name)
+    shutil.copy2(source / "COPYRIGHT", part / "LICENSE-LuaJIT.txt")
     shutil.rmtree(build)
     (part / _MARK).write_text(json.dumps({"pob": POB_COMMIT, "luajit": LUAJIT_COMMIT}))
     shutil.rmtree(directory, ignore_errors=True)
@@ -239,7 +260,7 @@ def install(directory: Path, fetch=_open, run=subprocess.run) -> None:
 def open_engine(directory: Path) -> Engine:
     lua = directory / "lua"
     env = dict(os.environ, LUA_PATH=f"{lua}/?.lua;{lua}/?/init.lua;./?.lua", LUA_CPATH="")
-    return Engine([str(directory / "luajit"), str(WORKER)], cwd=directory / "src", env=env)
+    return Engine([str(directory / binaries()[0]), str(WORKER)], cwd=directory / "src", env=env)
 
 
 def bring_up(directory: Path, say=lambda line: None, install=install, open_=open_engine) -> Engine | None:

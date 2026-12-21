@@ -137,6 +137,25 @@ class InstallTest(unittest.TestCase):
                                               open_=lambda _: fake()))
         self.assertTrue(any("no compiler" in line for line in said))
 
+    def test_the_licence_travels_with_the_engine(self):
+        self.assertEqual(engine.wanted("PathOfBuilding-PoE2-x/LICENSE.md"), "LICENSE-PathOfBuilding.md")
+
+    def test_a_bundled_engine_is_used_before_a_downloaded_one(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            data, program = Path(tmp) / "data", Path(tmp) / "program"
+            self.assertEqual(engine.locate(data, program), data / "engine")
+            (program / "engine").mkdir(parents=True)
+            self.assertEqual(engine.locate(data, program), data / "engine")     # not complete
+            (program / "engine" / "engine.json").write_text(
+                '{"pob": "%s", "luajit": "%s"}' % (engine.POB_COMMIT, engine.LUAJIT_COMMIT))
+            self.assertEqual(engine.locate(data, program), program / "engine")
+            self.assertEqual(engine.locate(data, None), data / "engine")
+
+    def test_the_interpreter_is_named_for_the_platform(self):
+        self.assertEqual(engine.binaries("linux"), ["luajit"])
+        self.assertEqual(engine.binaries("win32"), ["luajit.exe", "lua51.dll"])
+
     def test_downloads_are_pinned_to_exact_commits(self):
         import re
         for url in (engine.POB_URL, engine.LUAJIT_URL):
@@ -147,6 +166,31 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(engine.SLOTS["BodyArmour"], "Body Armour")
         self.assertEqual(engine.SLOTS["Ring2"], "Ring 2")
         self.assertNotIn("Flask1", engine.SLOTS)
+
+
+
+
+class SelfTestTest(unittest.TestCase):
+    def test_reports_a_missing_engine_without_failing(self):
+        import tempfile
+        from unittest import mock
+
+        from gear_advisor import cli
+        with tempfile.TemporaryDirectory() as tmp, mock.patch("gear_advisor.config.data_dir", lambda: Path(tmp)):
+            self.assertEqual(cli.engine_selftest(), (True, "engine: not installed"))
+
+    def test_fails_when_an_installed_engine_will_not_start(self):
+        import tempfile
+        from unittest import mock
+
+        from gear_advisor import cli
+        with tempfile.TemporaryDirectory() as tmp, mock.patch("gear_advisor.config.data_dir", lambda: Path(tmp)):
+            (Path(tmp) / "engine").mkdir()
+            (Path(tmp) / "engine" / "engine.json").write_text(
+                '{"pob": "%s", "luajit": "%s"}' % (engine.POB_COMMIT, engine.LUAJIT_COMMIT))
+            good, line = cli.engine_selftest()
+        self.assertFalse(good)
+        self.assertIn("did not start", line)
 
 
 if __name__ == "__main__":

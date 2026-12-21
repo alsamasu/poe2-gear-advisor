@@ -1,6 +1,7 @@
 # PyInstaller: one folder holding the background program and a console twin for commands.
 block_cipher = None
-a = Analysis(["launcher.py"], pathex=[".."], binaries=[], datas=[],
+a = Analysis(["launcher.py"], pathex=[".."], binaries=[],
+             datas=[("../gear_advisor/pob_worker.lua", "gear_advisor")],
              hiddenimports=["gi", "cairo", "gi.repository.Gtk", "gi.repository.Gdk", "gi.repository.GLib",
                             "gi.repository.Pango", "gi.repository.PangoCairo"],
              hookspath=[], runtime_hooks=[], excludes=["Xlib", "tkinter"], cipher=block_cipher)
