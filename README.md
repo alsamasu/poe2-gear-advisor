@@ -8,6 +8,19 @@ It only uses what the game gives every player: the item text the game copies to 
 clipboard, and the game's own log file for your character's level. It does not read or
 change game memory or game files. One press of the key sends exactly one copy keystroke.
 
+## Windows
+
+Download from the Releases page: the setup program installs for the current user and
+starts with Windows; the portable zip runs from any folder. Either way the program waits
+in the background and shows itself only while Path of Exile 2 has the keyboard. Run the
+game windowed or borderless. The menu (Shift+`) has a Quit row. Settings live in
+`%APPDATA%\poe2-gear-advisor`, data and `log.txt` in `%LOCALAPPDATA%\poe2-gear-advisor`.
+
+On Windows the copy keystroke goes through the system keyboard (Windows has no way to
+address one window), still one keystroke per hold and never touching a key you hold.
+The Windows build is made and smoke-tested by automation; it is a preview until it has
+been run against the game there.
+
 ## Running it
 
     python3 -m gear_advisor run
