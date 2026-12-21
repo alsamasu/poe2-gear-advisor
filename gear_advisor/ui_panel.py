@@ -213,12 +213,12 @@ class Menu(Gtk.Window):
         return self.get_visible()
 
     def open(self, model, x: int, y: int, status: str = "") -> None:
-        """Show the menu centred on the monitor that holds the point (x, y)."""
+        """Show the menu at the left edge of the monitor that holds the point (x, y)."""
         geo = Gdk.Display.get_default().get_monitor_at_point(x, y).get_geometry()
         self._model, self._status = model, status
         self._scale = max(1.0, geo.height / 1080)
         width, height = menu_draw.measure(model, self._scale, status)
-        self._target = (geo.x + (geo.width - width) // 2, geo.y + max(0, (geo.height - height) // 2))
+        self._target = layout.menu_spot((geo.x, geo.y, geo.width, geo.height), (width, height), self._scale)
         if not self._typed:
             self.realize()
             _set_osd_type(self.get_window().get_xid())

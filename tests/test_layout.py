@@ -1,5 +1,6 @@
 import unittest
 
+from gear_advisor import layout
 from gear_advisor.layout import panel_spot, zone
 
 GAME = (0, 0, 5120, 2160)      # the player's ultrawide
@@ -55,3 +56,13 @@ class PanelSpotTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MenuSpotTest(unittest.TestCase):
+    def test_menu_opens_at_the_left_edge_of_the_screen_half_way_down(self):
+        self.assertEqual(layout.menu_spot((0, 0, 5120, 2160), (600, 800), 2.0), (40, 680))
+        # A second monitor: still that monitor's left edge.
+        self.assertEqual(layout.menu_spot((1920, 100, 1920, 1080), (400, 300), 1.0), (1940, 490))
+
+    def test_a_menu_taller_than_the_screen_starts_at_the_top(self):
+        self.assertEqual(layout.menu_spot((0, 0, 1920, 1080), (400, 1400), 1.0), (20, 0))

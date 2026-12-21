@@ -44,6 +44,12 @@ def notice_spot(game: tuple[int, int, int, int] | None, size: tuple[int, int],
     return gx + (gw - size[0]) // 2, gy + round(10 * scale)
 
 
+def menu_spot(screen: tuple[int, int, int, int], size: tuple[int, int], scale: float) -> tuple[int, int]:
+    """Left edge of the screen, half way down: away from the middle, where the player clicks."""
+    sx, sy, _sw, sh = screen
+    return sx + round(20 * scale), sy + max(0, (sh - size[1]) // 2)
+
+
 def panel_spot(px: int, py: int, game: Rect | None, size: tuple[int, int],
                offset: tuple[int, int]) -> tuple[int, int]:
     """Top-left corner for the panel: clear of the game's own tooltips when the cursor is
