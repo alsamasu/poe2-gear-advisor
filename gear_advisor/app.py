@@ -92,14 +92,15 @@ class App:
             self._show(PanelModel("saved", "Gear Advisor", extra=[line, f"Menu: {self.cfg.menu_key}"]),
                        _NOTICE_SHOWN_MS)
 
-    def _notify(self, line: str) -> None:
-        """A short line in the small box at the top of the game window."""
+    def _notify(self, line: str, chart: tuple | None = None) -> None:
+        """A short line in the small box at the top of the game window; chart adds the
+        small passive map under it."""
         print(f"poe2-gear-advisor: {line}", file=sys.stderr, flush=True)
         if not self.input.game_focused():
             return
         if self._notice_timer:
             GLib.source_remove(self._notice_timer)
-        self.notice.show_text(line, self.input.game_rect())
+        self.notice.show_text(line, self.input.game_rect(), chart)
         self._notice_timer = GLib.timeout_add(_GAMBLE_SHOWN_MS, self._notice_done)
 
     def _notice_done(self) -> bool:
@@ -196,19 +197,28 @@ class App:
             elif before is not None and who.name == before.name and who.level > before.level:
                 line = self._guarded_text(lambda: self.reminder.levelled(
                     who.level, self.session.gamble_tips(since=before.level)))
-                if not line:
-                    # Nothing to gamble for: the level's passive point is the news.
-                    line = self._guarded_text(self._passive_line)
                 if line:
                     self._notify(line)
+                else:
+                    # Nothing to gamble for: the level's passive point is the news.
+                    line = self._guarded_text(self._passive_line)
+                    if line:
+                        self._notify(line, self._chart())
         for taken, node in self.tail.passives:
             line = self._guarded_text(lambda: self.session.passive_event(taken, node))
             if line:
-                self._notify(line)
+                self._notify(line, self._chart())
         line = self._guarded_text(lambda: self.reminder.entered(self.tail.areas, self.session.gamble_tips))
         if line:
             self._notify(line)
         return True
+
+    def _chart(self) -> tuple | None:
+        try:
+            return self.session.passive_chart()
+        except Exception:
+            traceback.print_exc()
+            return None
 
     def _passive_line(self) -> str | None:
         tree = self.session.passive_progress()

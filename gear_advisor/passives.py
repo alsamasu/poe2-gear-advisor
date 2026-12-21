@@ -1,11 +1,15 @@
 """Follow the player's passive tree against the guide's: the guide gives its tree as an
 ordered list of node numbers, the game log names each node the player takes or refunds."""
+import dataclasses
 import json
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 
 FILE = "passive_tree.min.json"
 _SHOWN = 3
+_PATH = 12              # most nodes drawn on the way to the next notable
+ATTRIBUTE = "Attribute"   # the name of every node that gives a choice of attribute
 
 
 @dataclass(frozen=True)
@@ -17,18 +21,46 @@ class Node:
 
 
 class Tree:
-    def __init__(self, nodes: list[Node]):
+    def __init__(self, nodes: list[Node], places: dict[int, tuple[float, float]] | None = None,
+                 links: dict[int, set[int]] | None = None):
         self._by_hash = {n.hash: n for n in nodes}
         self._by_id = {n.id: n for n in nodes}
+        self._places = places or {}
+        self._links = links or {}
 
     @classmethod
     def load(cls, path: Path) -> "Tree | None":
         try:
-            raw = json.loads(path.read_text())["passives"]
+            data = json.loads(path.read_text())
+            raw = data["passives"]
         except (OSError, ValueError, KeyError):
             return None
+        radii, per_orbit = data.get("orbit_radii") or [], data.get("skills_per_orbit") or []
+        places: dict[int, tuple[float, float]] = {}
+        links: dict[int, set[int]] = {}
+        for group in data.get("groups") or []:
+            for p in group.get("passives") or []:
+                orbit = p.get("radius", 0)
+                if orbit < len(radii) and orbit < len(per_orbit) and per_orbit[orbit]:
+                    # Nodes sit on rings around their group, counted clockwise from the top.
+                    angle = 2 * math.pi * p.get("position_clockwise", 0) / per_orbit[orbit]
+                    places[p["hash"]] = (float(group["x"] + radii[orbit] * math.sin(angle)),
+                                         float(group["y"] - radii[orbit] * math.cos(angle)))
+                for other in p.get("connections") or []:
+                    links.setdefault(p["hash"], set()).add(other)
+                    links.setdefault(other, set()).add(p["hash"])
         return cls([Node(int(v["hash"]), v["id"], v.get("name") or v["id"],
-                         bool(v.get("is_notable") or v.get("is_keystone"))) for v in raw.values()])
+                         bool(v.get("is_notable") or v.get("is_keystone"))) for v in raw.values()],
+                   places, links)
+
+    def pos(self, number: int) -> tuple[float, float] | None:
+        return self._places.get(number)
+
+    def links(self, number: int) -> set[int]:
+        return self._links.get(number, set())
+
+    def numbers(self) -> list[int]:
+        return list(self._places)
 
     def by_id(self, node_id: str) -> Node | None:
         return self._by_id.get(node_id)
@@ -66,6 +98,40 @@ def plan(raw_profile: dict, profile_name: str) -> list[Step]:
     return []
 
 
+def gem_weights(raw_profile: dict, profile_name: str, gems: dict[str, dict]) -> dict[str, int]:
+    """How much the guide's gems for one profile lean on each attribute: the game's own
+    requirement weights, added up over every gem of the profile's last skill setup."""
+    data = raw_profile.get("data") or {}
+    if isinstance(data, str):
+        data = json.loads(data)
+    total: dict[str, int] = {}
+    for prof in data.get("profiles", []):
+        if prof.get("name") != profile_name:
+            continue
+        steps = (prof.get("skills") or {}).get("steps") or []
+        for skill in (steps[-1].get("skills") if steps else None) or []:
+            for gem in skill.get("gems") or []:
+                for attribute, weight in (gems.get(gem.get("id")) or {}).items():
+                    total[attribute] = total.get(attribute, 0) + weight
+    return total
+
+
+def attribute_schedule(weights: dict[str, int], count: int) -> list[str]:
+    """Which attribute each attribute node should give, first node first, so that the
+    points are shared out in proportion to what the gems ask for at every stage."""
+    whole = sum(weights.values())
+    if whole <= 0:
+        return []
+    order = sorted(weights, key=lambda a: -weights[a])
+    given = dict.fromkeys(order, 0)
+    out = []
+    for index in range(1, count + 1):
+        pick = max(order, key=lambda a: weights[a] / whole * index - given[a])
+        given[pick] += 1
+        out.append(pick.capitalize())
+    return out
+
+
 @dataclass
 class Progress:
     done: int                    # guide nodes taken, ascendancy aside
@@ -77,10 +143,13 @@ class Progress:
     ascendancy_next: Node | None = None
     ascendancy_total: int = 0
     pending: list[Node] = field(default_factory=list)
+    path: list[Node] = field(default_factory=list)   # from here to the next notable, inclusive
 
 
-def progress(steps: list[Step], mine: set[int], tree: Tree) -> Progress:
-    """mine: the node numbers the player has."""
+def progress(steps: list[Step], mine: set[int], tree: Tree,
+             attributes: list[str] | None = None) -> Progress:
+    """mine: the node numbers the player has. attributes: which attribute each attribute
+    node should give, counted from the player's first; names the pending ones."""
     final: set[int] = set()
     removed_at: dict[int, int] = {}
     for index, step in enumerate(steps):
@@ -106,6 +175,13 @@ def progress(steps: list[Step], mine: set[int], tree: Tree) -> Progress:
         seen.add(number)
         pending.append(number)
     main = [tree.by_hash(n) for n in pending if not ascendancy(n)]
+    if attributes:
+        taken = sum(1 for n in mine if tree.by_hash(n).name == ATTRIBUTE)
+        for index, node in enumerate(main):
+            if node.name == ATTRIBUTE and taken < len(attributes):
+                main[index] = dataclasses.replace(node, name=f"{ATTRIBUTE}: {attributes[taken]}")
+                taken += 1
+    stop = next((i for i, n in enumerate(main) if n.big), len(main) - 1)
     climb = [tree.by_hash(n) for n in pending if ascendancy(n)]
     ever = {s.add for s in steps if s.add is not None}
     toward = None if not main or main[0].big else next((n for n in main if n.big), None)
@@ -117,7 +193,7 @@ def progress(steps: list[Step], mine: set[int], tree: Tree) -> Progress:
         refund=[tree.by_hash(n) for n in sorted(mine) if n not in final and removed_at.get(n, reached + 1) <= reached],
         ascendancy_next=climb[0] if climb else None,
         ascendancy_total=len({n for n in final if ascendancy(n)}),
-        pending=main)
+        pending=main, path=main[:min(stop + 1, _PATH)])
 
 
 def names(nodes: list[Node]) -> list[str]:

@@ -9,7 +9,8 @@ from typing import Callable
 from . import passives
 
 SOURCE = "https://repoe-fork.github.io/poe2/"
-FILES = ("base_items.min.json", "mods.min.json", "item_classes.min.json", "passive_tree.min.json")
+FILES = ("base_items.min.json", "mods.min.json", "item_classes.min.json", "passive_tree.min.json",
+         "skill_gems.min.json")
 # Files kept under another name than the source publishes them under.
 _REMOTE = {"passive_tree.min.json": "passive_skill_trees/Default.min.json"}
 
@@ -106,6 +107,7 @@ class Match:
 
 class GameData:
     passives: "passives.Tree | None" = None   # the passive tree, when its file is present
+    gems: dict[str, dict] = {}                # gem id -> attribute requirement weights
 
     def __init__(self, bases: dict[str, Base], mods: dict[str, dict],
                  classes: dict[str, dict] | None = None):
@@ -142,6 +144,11 @@ class GameData:
         classes = json.loads(classes_file.read_text()) if classes_file.is_file() else None
         data = cls(bases, mods, classes)
         data.passives = passives.Tree.load(directory / passives.FILE)
+        try:
+            gems = json.loads((directory / "skill_gems.min.json").read_text())
+        except (OSError, ValueError):
+            gems = {}
+        data.gems = {key: g.get("requirement_weights") or {} for key, g in gems.items()}
         return data
 
     def _index_mods(self, mods: dict[str, dict]) -> None:

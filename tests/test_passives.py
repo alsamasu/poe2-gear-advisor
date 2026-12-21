@@ -35,6 +35,56 @@ class TreeTest(unittest.TestCase):
         self.assertIsNone(Tree.load(FIX / "gamedata" / "nothing.json"))
 
 
+class GeometryTest(unittest.TestCase):
+    def test_nodes_have_a_place_and_neighbours(self):
+        x, y = TREE.pos(10364)
+        self.assertIsInstance(x, float)
+        self.assertNotEqual(TREE.pos(10364), TREE.pos(42857))
+        self.assertIn(42857, TREE.links(10364))
+        self.assertIn(10364, TREE.links(42857))      # a link works both ways
+        self.assertIsNone(TREE.pos(1))
+
+    def test_map_draws_the_path(self):
+        import cairo
+        from gear_advisor import passive_map
+        p = passives.progress(passives.plan(RAW, "Leveling"), have("attack_speed25"), TREE)
+        size = passive_map.measure(1.0)
+        self.assertEqual(size[0], size[1])
+        self.assertLess(size[0], 260)
+        surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, *size)
+        passive_map.render(cairo.Context(surface), TREE, have("attack_speed25"), p.path, 1.0)
+        self.assertGreater(sum(1 for b in bytes(surface.get_data())[3::4] if b), 2000)
+        empty = cairo.ImageSurface(cairo.FORMAT_ARGB32, *size)
+        passive_map.render(cairo.Context(empty), TREE, set(), [], 1.0)     # nothing to show: no crash
+
+
+class AttributeTest(unittest.TestCase):
+    WEIGHTS = {"dexterity": 2000, "intelligence": 1100, "strength": 600}
+
+    def test_gem_requirements_of_the_guides_gems(self):
+        self.assertEqual(passives.gem_weights(RAW, "Leveling", GD.gems), self.WEIGHTS)
+        self.assertEqual(passives.gem_weights(RAW, "Nope", GD.gems), {})
+
+    def test_attribute_points_are_shared_out_in_proportion(self):
+        got = passives.attribute_schedule(self.WEIGHTS, 8)
+        self.assertEqual([a[0] for a in got], list("DIDSDIDI"))
+        self.assertEqual(passives.attribute_schedule({}, 3), [])
+        self.assertEqual(passives.attribute_schedule({"dexterity": 100, "strength": 0}, 2), ["Dexterity", "Dexterity"])
+
+    def test_pending_attribute_nodes_are_named(self):
+        steps = passives.plan(RAW, "Leveling")
+        schedule = passives.attribute_schedule(self.WEIGHTS, 40)
+        nodes = [TREE.by_hash(s.add) for s in steps if s.add is not None and TREE.by_hash(s.add).name == "Attribute"]
+        self.assertGreater(len(nodes), 3)
+        fresh = passives.progress(steps, set(), TREE, schedule)
+        named = [n.name for n in fresh.pending if n.name.startswith("Attribute")]
+        self.assertEqual(named[:3], ["Attribute: Dexterity", "Attribute: Intelligence", "Attribute: Dexterity"])
+        # With two attribute nodes already taken, the next one is the third in the share-out.
+        later = passives.progress(steps, {nodes[0].hash, nodes[1].hash}, TREE, schedule)
+        self.assertEqual([n.name for n in later.pending if n.name.startswith("Attribute")][0], "Attribute: Dexterity")
+        self.assertEqual([n.name for n in later.pending if n.name.startswith("Attribute")][1], "Attribute: Strength")
+
+
 class PlanTest(unittest.TestCase):
     def test_plan_is_the_guides_order_for_one_profile(self):
         steps = passives.plan(RAW, "Leveling")
@@ -58,6 +108,10 @@ class ProgressTest(unittest.TestCase):
         self.assertEqual((p.done, p.total), (0, 110 - p.ascendancy_total))
         self.assertEqual([n.id for n in p.next], ["attack_speed25", "attack_speed27", "attack_damage1"])
         self.assertEqual(p.toward.name, "Flow Like Water")
+
+    def test_path_runs_to_the_next_notable(self):
+        p = passives.progress(self.STEPS, have("attack_speed25"), TREE)
+        self.assertEqual([n.id for n in p.path], ["attack_speed27", "attack_damage1", "attack_damage3", "shadow_monk_notable1"])
 
     def test_ascendancy_nodes_are_a_separate_track(self):
         mine = have("attack_speed25", "attack_speed27", "attack_damage1", "attack_damage3")

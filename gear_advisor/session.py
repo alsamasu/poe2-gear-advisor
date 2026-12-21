@@ -70,7 +70,7 @@ class Session:
         self._builds: dict[str, Build] | None = None
         self._advisor: tuple[tuple, Advisor] | None = None
         self._passives: dict[str, set[str]] = passives_by_character(log)
-        self._plan: tuple[tuple, list[passives.Step]] | None = None
+        self._plan: tuple[tuple, list[passives.Step], list[str]] | None = None
 
     # ------------------------------------------------------------------ state
     def _save(self) -> None:
@@ -176,11 +176,22 @@ class Session:
             # The passive tree is read from the guide's page as it was saved at import.
             page = self.builds_dir / f"{build.id}.raw.json"
             try:
-                steps = passives.plan(json.loads(page.read_text()), profile)
+                raw = json.loads(page.read_text())
+                steps = passives.plan(raw, profile)
+                # Attribute nodes are named from what the guide's gems require.
+                share = passives.attribute_schedule(passives.gem_weights(raw, profile, self.gd.gems), len(steps))
             except (OSError, ValueError):
-                steps = []
-            self._plan = (key, steps)
+                steps, share = [], []
+            self._plan = (key, steps, share)
         return self._plan[1]
+
+    def _held(self) -> set[int]:
+        """Node numbers the followed character has."""
+        who, tree = self.character, self.gd.passives
+        if who is None or tree is None:
+            return set()
+        nodes = (tree.by_id(i) for i in self._passives.get(who.name, ()))
+        return {n.hash for n in nodes if n is not None}
 
     def passive_progress(self) -> passives.Progress | None:
         """Where the followed character stands against the guide's passive tree."""
@@ -188,8 +199,14 @@ class Session:
         steps = self._passive_plan()
         if who is None or tree is None or not steps:
             return None
-        nodes = (tree.by_id(i) for i in self._passives.get(who.name, ()))
-        return passives.progress(steps, {n.hash for n in nodes if n is not None}, tree)
+        return passives.progress(steps, self._held(), tree, self._plan[2])
+
+    def passive_chart(self) -> tuple | None:
+        """(tree, nodes held, path to the next notable) for the small map; None without a path."""
+        found = self.passive_progress()
+        if found is None or not found.path:
+            return None
+        return self.gd.passives, self._held(), found.path
 
     def passive_event(self, taken: bool, node_id: str) -> str | None:
         """Record a passive taken or refunded by the followed character; a line to show."""

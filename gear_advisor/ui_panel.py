@@ -11,7 +11,7 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GdkX11, GLib, Gtk  # noqa: E402,F401
 from Xlib import Xatom, display as xdisplay  # noqa: E402
 
-from . import layout, menu_draw, notice_draw, panel_draw  # noqa: E402
+from . import layout, menu_draw, notice_draw, panel_draw, passive_map  # noqa: E402
 from .advisor import PanelModel  # noqa: E402
 from .placement import place  # noqa: E402
 
@@ -108,6 +108,7 @@ class Notice(Panel):
         super().__init__()
         self.set_title("poe2-gear-advisor-notice")
         self._text = ""
+        self._chart: tuple | None = None   # (tree, nodes held, path) for the map under the line
 
     def _draw(self, _widget, cr: cairo.Context) -> bool:
         cr.set_operator(cairo.OPERATOR_SOURCE)
@@ -115,14 +116,22 @@ class Notice(Panel):
         cr.paint()
         cr.set_operator(cairo.OPERATOR_OVER)
         notice_draw.render(cr, self._text, self._scale)
+        if self._chart:
+            line_width, line_height = notice_draw.measure(self._text, self._scale)
+            map_width, _ = passive_map.measure(self._scale)
+            cr.translate(max(0, (line_width - map_width) // 2), line_height + round(4 * self._scale))
+            passive_map.render(cr, *self._chart, self._scale)
         return False
 
-    def show_text(self, text: str, game: tuple[int, int, int, int] | None) -> None:
+    def show_text(self, text: str, game: tuple[int, int, int, int] | None, chart: tuple | None = None) -> None:
         if game is None:
             return
-        self._text = text
+        self._text, self._chart = text, chart
         self._scale = max(1.0, game[3] / 1080)
         width, height = notice_draw.measure(text, self._scale)
+        if chart:
+            map_width, map_height = passive_map.measure(self._scale)
+            width, height = max(width, map_width), height + round(4 * self._scale) + map_height
         self._target = layout.notice_spot(game, (width, height), self._scale)
         if not self._typed:
             self.realize()
