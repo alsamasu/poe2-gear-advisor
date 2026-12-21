@@ -11,7 +11,7 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GdkX11, GLib, Gtk  # noqa: E402,F401
 from Xlib import Xatom, display as xdisplay  # noqa: E402
 
-from . import menu_draw, panel_draw  # noqa: E402
+from . import layout, menu_draw, notice_draw, panel_draw  # noqa: E402
 from .advisor import PanelModel  # noqa: E402
 from .placement import place  # noqa: E402
 
@@ -99,6 +99,41 @@ class Panel(Gtk.Window):
 
     def hide_panel(self) -> None:
         self.hide()
+
+
+class Notice(Panel):
+    """A one-line box at the top centre of the game window. Clicks pass through it."""
+
+    def __init__(self):
+        super().__init__()
+        self.set_title("poe2-gear-advisor-notice")
+        self._text = ""
+
+    def _draw(self, _widget, cr: cairo.Context) -> bool:
+        cr.set_operator(cairo.OPERATOR_SOURCE)
+        cr.set_source_rgba(0, 0, 0, 0)
+        cr.paint()
+        cr.set_operator(cairo.OPERATOR_OVER)
+        notice_draw.render(cr, self._text, self._scale)
+        return False
+
+    def show_text(self, text: str, game: tuple[int, int, int, int] | None) -> None:
+        if game is None:
+            return
+        self._text = text
+        self._scale = max(1.0, game[3] / 1080)
+        width, height = notice_draw.measure(text, self._scale)
+        self._target = layout.notice_spot(game, (width, height), self._scale)
+        if not self._typed:
+            self.realize()
+            _set_osd_type(self.get_window().get_xid())
+            self.get_window().input_shape_combine_region(cairo.Region(), 0, 0)
+            self._typed = True
+        self.resize(width, height)
+        self.show_all()
+        self.get_window().move_resize(*self._target, width, height)
+        self._area.queue_draw()
+        self._lock(_LOCK_TICKS)
 
 
 class Menu(Gtk.Window):

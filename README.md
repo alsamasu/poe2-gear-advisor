@@ -45,6 +45,11 @@ keystroke, and it never presses or releases a key you are holding.
 Pressing the game's copy key yourself over an item shows the panel too, with nothing sent
 by the tool at all.
 
+When a level-up puts a stronger base within reach of something you wear, a one-line box
+appears at the top of the game window for ten seconds ("Level 16 - Gamble: Bow - ..."),
+and once more the next time you enter a town. Where the guide wears a different armour
+type than you do, the tip is for the guide's type. The same list is in the menu.
+
 Worn gear is learned from where the cursor is: an item in the upper part of the inventory
 panel is something you wear. A worn item later seen in the backpack is forgotten again, and
 the panel asks you to hold Shift over its replacement.

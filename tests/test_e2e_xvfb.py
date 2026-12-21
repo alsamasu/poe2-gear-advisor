@@ -157,6 +157,12 @@ class ShiftTriggerTest(unittest.TestCase):
         self.check("worn_slots", "Offhand")
         self.check("worn_then_left", "Offhand,Weapon")
 
+    def test_level_up_that_unlocks_a_better_base_shows_the_small_notice(self):
+        self.check("notice_before", "no")
+        self.check("notice_after_level", "yes")
+        self.check("notice_small_and_at_top", "yes")
+        self.check("notice_line", "1")
+
     def test_runs_while_the_game_runs_and_leaves_with_it(self):
         self.check("alive_with_game", "yes")
         self.check("app_exit", "clean")

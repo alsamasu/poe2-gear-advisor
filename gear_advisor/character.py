@@ -9,6 +9,8 @@ _LEVEL = re.compile(r"\d{4}/\d\d/\d\d \d\d:\d\d:\d\d \d+ [0-9a-f]+ \[[A-Z]+ Clie
                     r"(?P<name>\S+) \((?P<cls>[^)]+)\) is now level (?P<level>\d+)\s*$")
 _AREA = re.compile(r"\d{4}/\d\d/\d\d \d\d:\d\d:\d\d \d+ [0-9a-f]+ \[[A-Z]+ Client \d+\] : "
                    r"(?P<name>\S+) has (?:joined|left) the area\.?\s*$")
+_ENTER = re.compile(r"\d{4}/\d\d/\d\d \d\d:\d\d:\d\d \d+ [0-9a-f]+ \[[A-Z]+ Client \d+\] "
+                    r'Generating level \d+ area "(?P<id>[^"]+)"')
 
 
 @dataclass(frozen=True)
@@ -28,6 +30,12 @@ def parse_other(line: str) -> str | None:
     players, never for the character being played."""
     m = _AREA.match(line)
     return m["name"] if m else None
+
+
+def parse_area(line: str) -> str | None:
+    """The id of the area in an "area being generated" line, written as the player enters one."""
+    m = _ENTER.match(line)
+    return m["id"] if m else None
 
 
 @dataclass
@@ -89,7 +97,8 @@ def _all_named(log: Path, name: str) -> list[Character]:
 
 
 class LogTail:
-    """Follows the log from its current end and reports new level-ups."""
+    """Follows the log from its current end and reports new level-ups, and in areas the
+    ids of the areas entered since the last poll."""
 
     def __init__(self, log: Path, name: str | None = None, others: set[str] | None = None):
         self.log = log
@@ -97,6 +106,7 @@ class LogTail:
         self.others = set(others or ())
         self._inode, self._offset = self._stat()
         self._pending = b""
+        self.areas: list[str] = []
 
     def _stat(self) -> tuple[int | None, int]:
         try:
@@ -106,6 +116,7 @@ class LogTail:
         return st.st_ino, st.st_size
 
     def poll(self) -> Character | None:
+        self.areas = []
         inode, size = self._stat()
         if inode is None:
             self._inode, self._offset, self._pending = None, 0, b""
@@ -122,6 +133,11 @@ class LogTail:
         found = None
         for raw in lines:
             line = raw.decode("utf-8", "replace")
+            if b"Generating level" in raw:
+                area = parse_area(line)
+                if area:
+                    self.areas.append(area)
+                continue
             other = parse_other(line)
             if other:
                 self.others.add(other)

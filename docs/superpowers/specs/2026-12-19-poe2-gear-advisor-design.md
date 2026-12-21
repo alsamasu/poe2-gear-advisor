@@ -377,3 +377,22 @@ group-writable per the projects convention.
   does); otherwise the last level-up line plus the config override stands.
 - Exact attribute-family grouping from base tags.
 - Module layout, config format, packaging.
+
+## Addition 2026-12-20: gamble notice
+
+Asked for by the player: say when a level threshold has been crossed and it is worth
+gambling for a new piece, shown as a very small box at the top of the screen.
+
+- A tip exists for a worn slot when a base with more base defence or weapon damage than
+  the worn one is available at the character's level, within the same kind of item.
+  Where the guide's base for that slot is a different armour type, the tip is for the
+  best base of the guide's type instead.
+- Shown as one line at the top centre of the game window for ten seconds: at the level-up
+  that unlocked something, and once at the next town or hideout entered (areas come from
+  the game log). A new session gives one town reminder for whatever is outstanding.
+- The menu lists all outstanding tips.
+- Approaches considered: a line in the Shift panel only (seen only when hovering an item);
+  the larger panel at the cursor (too big, the player asked for small); the top box (chosen).
+- Not known to the tool: gold, the act's gamble allowance, and how the gambler chooses the
+  base. The tip assumes a base can be gambled once the character's level reaches the
+  base's level; unverified.

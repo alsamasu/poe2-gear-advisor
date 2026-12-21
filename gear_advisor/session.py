@@ -9,7 +9,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import guide_maxroll, rules
+from . import gamble, guide_maxroll, rules
 from .advisor import Advisor, PanelModel, label
 from .build import Build
 from .character import Character, roster
@@ -163,6 +163,21 @@ class Session:
         return advisor.mark_equipped(raw, now) if advisor else self._missing()
 
     # ------------------------------------------------------------------- menu
+    def gamble_tips(self, since: int | None = None) -> list[gamble.Tip]:
+        """Kinds of item worth gambling on for the followed character: all that are
+        outstanding, or with since only those unlocked above that level."""
+        who, advisor = self.character, self.advisor
+        if who is None or advisor is None:
+            return []
+        worn = {slot: item for slot, (item, _when) in advisor.store.all().items()}
+        bracket = advisor.bracket()
+        wanted = {slot: self.gd.base_by_id(spec.example.base_id)
+                  for slot, spec in (bracket.slots if bracket else {}).items() if spec.example}
+        wanted = {slot: base for slot, base in wanted.items() if base is not None}
+        if since is None:
+            return gamble.tips(worn, who.level, self.gd, wanted)
+        return gamble.fresh(worn, since, who.level, self.gd, wanted)
+
     def menu(self) -> MenuModel:
         who, build = self.character, self.build
         pinned = self._state["pinned"]
@@ -199,6 +214,11 @@ class Session:
                 else:
                     gear.rows.append(MenuRow(f"{label(slot)}: not seen yet"))
             model.sections.append(gear)
+            found = self.gamble_tips()
+            if found:
+                model.sections.append(MenuSection("Worth gambling", [
+                    MenuRow(f"{t.kind}: {t.base}, from level {t.level} (you wear {t.worn}"
+                            + ("; the guide's armour type)" if t.guide else ")")) for t in found]))
         model.sections.append(MenuSection("", [MenuRow("Close", ("close",))]))
         return model
 

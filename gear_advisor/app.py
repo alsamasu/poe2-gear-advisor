@@ -5,16 +5,17 @@ import threading
 import time
 import traceback
 
-from . import cli, config, gamedata, layout
+from . import cli, config, gamble, gamedata, layout
 from .advisor import PanelModel
 from .character import LogTail
 from .session import Session
 from .ui_input import Input
-from .ui_panel import GLib, Gtk, Menu, Panel
+from .ui_panel import GLib, Gtk, Menu, Notice, Panel
 
 _MARK_SHOWN_MS = 2000
 _NOTICE_SHOWN_MS = 5000
 _CLIPBOARD_SHOWN_MS = 6000
+_GAMBLE_SHOWN_MS = 10000
 _LOG_POLL_S = 2
 _GAME_POLL_S = 3
 _GONE_CHECKS = 2      # the game window missing this many checks in a row: it has closed
@@ -35,6 +36,9 @@ class App:
                                config.data_dir(), log, menu_key=cfg.menu_key)
         self.panel = Panel(cfg.panel_offset)
         self.menu = Menu(self.menu_action)
+        self.notice = Notice()
+        self.reminder = gamble.Reminder()
+        self._notice_timer = 0
         self.tail = LogTail(log, None, self.session.others)
         self.input = Input(cfg, self.evaluate_down, self.evaluate_up, self.mark,
                            self.clipboard_item, self.toggle_menu,
@@ -87,6 +91,21 @@ class App:
         if self.input.game_focused() and not self.menu.is_open:
             self._show(PanelModel("saved", "Gear Advisor", extra=[line, f"Menu: {self.cfg.menu_key}"]),
                        _NOTICE_SHOWN_MS)
+
+    def _notify(self, line: str) -> None:
+        """A short line in the small box at the top of the game window."""
+        print(f"poe2-gear-advisor: {line}", file=sys.stderr, flush=True)
+        if not self.input.game_focused():
+            return
+        if self._notice_timer:
+            GLib.source_remove(self._notice_timer)
+        self.notice.show_text(line, self.input.game_rect())
+        self._notice_timer = GLib.timeout_add(_GAMBLE_SHOWN_MS, self._notice_done)
+
+    def _notice_done(self) -> bool:
+        self._notice_timer = 0
+        self.notice.hide_panel()
+        return False
 
     # ----------------------------------------------------------------- events
     def evaluate_down(self) -> None:
@@ -170,9 +189,18 @@ class App:
         except OSError:
             who = None
         if who:
+            before = self.session.character
             note = self.session.levelled(who)
             if note:
                 self._announce(note)
+            elif before is not None and who.name == before.name and who.level > before.level:
+                line = self._guarded_text(lambda: self.reminder.levelled(
+                    who.level, self.session.gamble_tips(since=before.level)))
+                if line:
+                    self._notify(line)
+        line = self._guarded_text(lambda: self.reminder.entered(self.tail.areas, self.session.gamble_tips))
+        if line:
+            self._notify(line)
         return True
 
     def watch_game(self) -> bool:

@@ -35,6 +35,15 @@ def zone(px: int, py: int, game: Rect | None) -> str | None:
     return None
 
 
+def notice_spot(game: tuple[int, int, int, int] | None, size: tuple[int, int],
+                scale: float) -> tuple[int, int] | None:
+    """Top centre of the game window, a small margin down from its edge."""
+    if game is None:
+        return None
+    gx, gy, gw, _gh = game
+    return gx + (gw - size[0]) // 2, gy + round(10 * scale)
+
+
 def panel_spot(px: int, py: int, game: Rect | None, size: tuple[int, int],
                offset: tuple[int, int]) -> tuple[int, int]:
     """Top-left corner for the panel: clear of the game's own tooltips when the cursor is

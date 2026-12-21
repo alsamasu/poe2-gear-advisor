@@ -7,7 +7,7 @@ from pathlib import Path
 from gear_advisor.character import Character
 from gear_advisor.config import Config
 from gear_advisor.session import Session, base_class
-from tests.helpers import BUILD, FIX, GD
+from tests.helpers import BUILD, FIX, GD, item
 from tests.test_cli import URL, fake_fetch
 
 LVL = "2026/12/20 04:00:46 1 ab [INFO Client 324] : {} ({}) is now level {}\n"
@@ -137,6 +137,34 @@ class SessionTest(unittest.TestCase):
         self.assertEqual(s.build.id, "5b9x6007")
         self.assertTrue((self.builds / "5b9x6007.rules.toml").is_file())
         self.assertEqual(s.add_guide("not a link", fake_fetch), "That is not a Maxroll guide link")
+
+    def test_gamble_tips_come_from_worn_gear_and_level(self):
+        s = self.make()
+        self.assertEqual(s.gamble_tips(), [])
+        s.advisor.store.put(item("Crone Knife"), "Weapon", 0)
+        self.assertEqual([(t.kind, t.base) for t in s.gamble_tips()], [("Dagger", "Simple Dagger")])
+        self.assertEqual(s.gamble_tips(since=11), [])      # unlocked before this level-up
+        self.assertEqual(len(s.gamble_tips(since=9)), 1)
+        rows = self.actions(s, "Worth gambling")
+        self.assertEqual([r.text for r in rows], ["Dagger: Simple Dagger, from level 10 (you wear Crone Knife)"])
+
+    def test_gamble_tips_follow_the_guides_armour_type(self):
+        s = self.make()
+        slot, spec = next((k, v) for k, v in s.advisor.bracket().slots.items()
+                          if v.example and GD.base_power(GD.base_by_id(v.example.base_id)) > 0
+                          and GD.base_by_id(v.example.base_id).item_class == "Body Armour")
+        guide = GD.base_by_id(spec.example.base_id)
+        other = next(GD.base_by_name(n) for n in GD.base_names()
+                     if GD.base_by_name(n).item_class == "Body Armour" and GD.base_power(GD.base_by_name(n)) > 0
+                     and GD.base_by_name(n).drop_level <= 12 and GD.base_by_name(n) not in GD.family(guide))
+        s.advisor.store.put(item(other.name), slot, 0)
+        tip = s.gamble_tips()[0]
+        self.assertTrue(tip.guide)
+        self.assertIn(GD.base_by_name(tip.base), GD.family(guide))
+        self.assertIn("the guide's armour type", self.actions(s, "Worth gambling")[0].text)
+
+    def test_no_gamble_section_when_there_is_nothing_to_gamble_for(self):
+        self.assertFalse([sec for sec in self.make().menu().sections if sec.heading.startswith("Worth gambling")])
 
     def test_no_character_in_the_log(self):
         self.log.write_text("")

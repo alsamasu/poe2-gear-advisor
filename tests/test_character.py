@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from gear_advisor.character import Character, LogTail, latest, names, parse_line, roster
+from gear_advisor.character import Character, LogTail, latest, names, parse_area, parse_line, roster
 
 LVL = "2026/12/20 04:00:46 123456 abcd1234 [INFO Client 324] : {} ({}) is now level {}\n"
 JOIN = "2026/12/20 04:05:00 1 a [INFO Client 324] : {} has joined the area.\n"
@@ -93,6 +93,20 @@ class CharacterTest(unittest.TestCase):
         self.log.write_text(NOISE)
         self.assertIsNone(latest(self.log))
         self.assertIsNone(latest(Path(self.dir.name) / "missing.txt"))
+
+    def test_area_lines(self):
+        self.assertEqual(parse_area(NOISE), "G1_town")
+        self.assertIsNone(parse_area(LVL.format("mcrphase", "Shadow", 10)))
+
+    def test_tail_lists_the_areas_entered_since_the_last_look(self):
+        self.log.write_text("")
+        tail = LogTail(self.log)
+        with self.log.open("a") as f:
+            f.write(NOISE + LVL.format("mcrphase", "Shadow", 11) + NOISE.replace("G1_town", "G1_12"))
+        self.assertEqual(tail.poll(), Character("mcrphase", "Shadow", 11))
+        self.assertEqual(tail.areas, ["G1_town", "G1_12"])
+        tail.poll()
+        self.assertEqual(tail.areas, [])
 
     def test_tail_reports_only_new_lines(self):
         self.log.write_text(LVL.format("mcrphase", "Shadow", 10))

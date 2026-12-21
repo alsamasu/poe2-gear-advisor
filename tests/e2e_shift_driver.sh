@@ -67,6 +67,20 @@ xdotool mousemove $((X + WIDTH - HEIGHT * 370 / 600 + 20)) $((Y + HEIGHT * 30 / 
 xdotool keydown shift; sleep 0.9; xdotool keyup shift; sleep 0.3
 echo "worn_then_left $(slots)"
 
+# Levelling from 12 to 20 puts a better dagger base within reach: a small box at the top.
+notice() { xdotool search --onlyvisible --name '^poe2-gear-advisor-notice$' 2>/dev/null | head -1; }
+echo "notice_before $([ -n "$(notice)" ] && echo yes || echo no)"
+printf '2026/12/20 05:00:00 1 ab [INFO Client 324] : mcrphase (Shadow) is now level 20\n' >> "$W/logs/Client.txt"
+sleep 3.5
+N=$(notice)
+echo "notice_after_level $([ -n "$N" ] && echo yes || echo no)"
+if [ -n "$N" ]; then
+  eval "$(xdotool getwindowgeometry --shell "$N")"
+  echo "notice_box ${WIDTH}x${HEIGHT} at y=$Y"
+  [ "$Y" -lt 40 ] && [ "$HEIGHT" -lt 40 ] && echo "notice_small_and_at_top yes" || echo "notice_small_and_at_top no"
+fi
+echo "notice_line $(grep -c 'Level 20 - Gamble: Dagger - Moon Dagger (20)' "$W/app.log")"
+
 # Started alongside the game, it leaves when the game does.
 kill -0 $APP 2>/dev/null && echo "alive_with_game yes" || echo "alive_with_game no"
 kill $GAME 2>/dev/null
