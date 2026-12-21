@@ -12,7 +12,7 @@ from pathlib import Path
 from . import gamble, guide_maxroll, passives, rules
 from .advisor import Advisor, PanelModel, label
 from .build import Build
-from .character import Character, passives_by_character, roster
+from .character import Character, passive_history, roster
 from .config import Config
 from .gamedata import GameData
 
@@ -61,7 +61,7 @@ class Session:
         self.builds_dir, self.data_dir, self.log = builds_dir, data_dir, log
         self.menu_key = menu_key
         self._state_path = data_dir / "state.json"
-        self._state = {"pinned": None, "builds": {}, "brackets": {}, "copy_choice": {}}
+        self._state = {"pinned": None, "builds": {}, "brackets": {}, "copy_choice": {}, "passive_undo": {}}
         if self._state_path.is_file():
             self._state.update(json.loads(self._state_path.read_text()))
         found = roster(log)
@@ -69,7 +69,7 @@ class Session:
         self.others: set[str] = found.others
         self._builds: dict[str, Build] | None = None
         self._advisor: tuple[tuple, Advisor] | None = None
-        self._passives: dict[str, set[str]] = passives_by_character(log)
+        self._history: dict[str, list[tuple[bool, str]]] = passive_history(log)
         self._plan: tuple[tuple, list[passives.Step], list[str], dict[int, str]] | None = None
 
     # ------------------------------------------------------------------ state
@@ -192,8 +192,31 @@ class Session:
         who, tree = self.character, self.gd.passives
         if who is None or tree is None:
             return set()
-        nodes = (tree.by_id(i) for i in self._passives.get(who.name, ()))
+        nodes = (tree.by_id(i) for i in self._held_ids(who.name))
         return {n.hash for n in nodes if n is not None}
+
+    def _held_ids(self, name: str) -> set[str]:
+        """Node ids a character holds: the log replayed, less the picks the player said
+        were not kept. A pick removed that way counts again once the log shows it taken
+        another time."""
+        held: set[str] = set()
+        times: dict[str, int] = {}
+        for taken, node in self._history.get(name, ()):
+            if taken:
+                held.add(node)
+                times[node] = times.get(node, 0) + 1
+            else:
+                held.discard(node)
+        undone = self._state["passive_undo"].get(name, {})
+        return {n for n in held if times[n] > undone.get(n, 0)}
+
+    def _last_pick(self) -> str | None:
+        """The id of the most recent pick on record that still counts as held."""
+        who = self.character
+        if who is None:
+            return None
+        held = self._held_ids(who.name)
+        return next((n for taken, n in reversed(self._history.get(who.name, ())) if taken and n in held), None)
 
     def passive_progress(self) -> passives.Progress | None:
         """Where the followed character stands against the guide's passive tree."""
@@ -219,8 +242,7 @@ class Session:
         who = self.character
         if who is None:
             return None
-        held = self._passives.setdefault(who.name, set())
-        (held.add if taken else held.discard)(node_id)
+        self._history.setdefault(who.name, []).append((taken, node_id))
         found = self.passive_progress()
         if found is None:
             return None
@@ -291,6 +313,12 @@ class Session:
                     if nodes:
                         names = ", ".join(n.name for n in nodes[:6])
                         rows.append(MenuRow(f"{heading}: {names}" + (f" +{len(nodes) - 6} more" if len(nodes) > 6 else "")))
+                last = self.gd.passives.by_id(self._last_pick() or "")
+                if last:
+                    # The game logs a pick when it is clicked; one cancelled before it is
+                    # applied leaves no trace, so the player can take it off the record.
+                    rows.append(MenuRow(f"Last pick recorded: {last.name} - click if you did not take it",
+                                        ("passive_undo",)))
                 model.sections.append(MenuSection("Passive tree", rows))
             found = self.gamble_tips()
             if found:
@@ -305,6 +333,12 @@ class Session:
         who = self.character
         if kind == "character":
             self._state["pinned"] = action[1]
+        elif kind == "passive_undo" and who:
+            node = self._last_pick()
+            if node is None:
+                return None
+            times = sum(1 for taken, n in self._history.get(who.name, ()) if taken and n == node)
+            self._state["passive_undo"].setdefault(who.name, {})[node] = times
         elif kind == "build" and who:
             self._state["builds"][who.name] = action[1]
         elif kind == "bracket" and who:

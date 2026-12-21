@@ -182,6 +182,26 @@ class SessionTest(unittest.TestCase):
         self.assertIn("Not in the guide: Armour and Evasion", rows)
         self.assertEqual(s.passive_event(False, "armour_and_evasion5"), following)
 
+    def test_a_recorded_pick_the_player_did_not_keep_can_be_removed_from_the_menu(self):
+        # The game logs a pick when it is clicked; cancelling it before applying logs nothing.
+        got = "2026/12/20 06:21:32 1 f4ab5b1d [INFO Client 324] Successfully allocated passive skill id: {}, name: X\n"
+        (self.builds / "5b9x6007.raw.json").write_text((FIX / "profile_5b9x6007.json").read_text())
+        with self.log.open("a") as f:
+            f.write(got.format("attack_speed25") + got.format("attack_speed27"))
+        s = self.make()
+        self.assertEqual(s.passive_progress().done, 2)
+        row = next(r for r in self.actions(s, "Passive tree") if r.action)
+        self.assertEqual(row.text, "Last pick recorded: Attack Damage - click if you did not take it")
+        s.act(row.action)
+        self.assertEqual(s.passive_progress().done, 1)
+        self.assertEqual(self.make().passive_progress().done, 1)      # kept across a restart
+        # Taking the node for real later counts again, now and after a restart.
+        with self.log.open("a") as f:
+            f.write(got.format("attack_speed27"))
+        s.passive_event(True, "attack_speed27")
+        self.assertEqual(s.passive_progress().done, 2)
+        self.assertEqual(self.make().passive_progress().done, 2)
+
     def test_no_passive_tracking_without_the_guides_saved_page(self):
         s = self.make()
         self.assertIsNone(s.passive_progress())

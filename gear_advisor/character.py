@@ -47,10 +47,23 @@ def parse_passive(line: str) -> tuple[bool, str] | None:
 
 
 def passives_by_character(log: Path) -> dict[str, set[str]]:
-    """The passive nodes each of the player's characters holds, replayed from the whole log.
-    The log does not say whose a passive is; it goes to the own character that levelled last."""
-    others = roster(log).others
+    """The passive nodes each of the player's characters holds, replayed from the whole log."""
     held: dict[str, set[str]] = {}
+    for name, changes in passive_history(log).items():
+        nodes: set[str] = set()
+        for taken, node in changes:
+            (nodes.add if taken else nodes.discard)(node)
+        if nodes:
+            held[name] = nodes
+    return held
+
+
+def passive_history(log: Path) -> dict[str, list[tuple[bool, str]]]:
+    """Every passive taken (True) or refunded (False), in order, for each of the player's
+    characters. The log does not say whose a passive is; it goes to the own character
+    that levelled last."""
+    others = roster(log).others
+    history: dict[str, list[tuple[bool, str]]] = {}
     current = None
     try:
         with log.open("rb") as f:
@@ -62,12 +75,10 @@ def passives_by_character(log: Path) -> dict[str, set[str]]:
                 elif b"passive skill id" in raw and current is not None:
                     change = parse_passive(raw.decode("utf-8", "replace"))
                     if change:
-                        taken, node = change
-                        (held.setdefault(current, set()).add if taken
-                         else held.setdefault(current, set()).discard)(node)
+                        history.setdefault(current, []).append(change)
     except OSError:
         return {}
-    return {name: nodes for name, nodes in held.items() if nodes}
+    return history
 
 
 @dataclass
