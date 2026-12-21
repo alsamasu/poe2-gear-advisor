@@ -159,3 +159,37 @@ class ScoringTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WeaponDamageDecidesTest(unittest.TestCase):
+    """Seen in play: a bow with 18.4 physical damage per second against a worn 25.1 was
+    called an upgrade because its accuracy roll was nearer that mod's ceiling."""
+
+    def rows(self, dps, accuracy):
+        from gear_advisor.scoring import Row, SlotScore
+        rows = [Row("Physical DPS", 1, 1.0, dps, dps / 100, True, "pdps"),
+                Row("# to Accuracy Rating", 2, 0.75, accuracy, accuracy / 40, True, "explicit.accuracy")]
+        return SlotScore(rows, sum(r.weight * r.norm for r in rows), False)
+
+    def test_less_damage_is_worse_whatever_the_lesser_rows_say(self):
+        from gear_advisor.scoring import verdict
+        from gear_advisor.config import Config
+        got = verdict(self.rows(18.4, 36), self.rows(25.1, 19), Config())
+        self.assertEqual(got.kind, "WORSE")
+        self.assertAlmostEqual(got.pct, (18.4 - 25.1) / 25.1 * 100, places=1)
+        self.assertEqual(verdict(self.rows(30, 0), self.rows(25.1, 19), Config()).kind, "UPGRADE")
+
+    def test_equal_damage_is_settled_by_the_other_rows(self):
+        from gear_advisor.scoring import verdict
+        from gear_advisor.config import Config
+        self.assertEqual(verdict(self.rows(25.5, 36), self.rows(25.1, 5), Config()).kind, "UPGRADE")
+
+    def test_other_slots_are_judged_on_the_whole_list_as_before(self):
+        from gear_advisor.scoring import Row, SlotScore, verdict
+        from gear_advisor.config import Config
+
+        def piece(life, resist):
+            rows = [Row("Life", 1, 1.0, life, life / 100, True, "explicit.life"),
+                    Row("Resist", 2, 0.75, resist, resist / 40, True, "explicit.res")]
+            return SlotScore(rows, sum(r.weight * r.norm for r in rows), False)
+        self.assertEqual(verdict(piece(18, 36), piece(25, 19), Config()).kind, "UPGRADE")

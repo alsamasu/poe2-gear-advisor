@@ -29,6 +29,7 @@ class FakeMenu:
 def make(passives=(), level_up=None):
     app = object.__new__(App)
     app.notice, app.menu, app._notice_timer = FakeNotice(), FakeMenu(), 0
+    app.quit_row, app.exit_code = False, 0
     app.panel = SimpleNamespace(hide_panel=lambda: None)
     app.input = SimpleNamespace(game_focused=lambda: True, game_rect=lambda: (0, 0, 1920, 1080), pointer=lambda: (5, 5))
     app.events = []
@@ -72,3 +73,27 @@ class PassiveBoxTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class QuitTest(unittest.TestCase):
+    def test_where_nothing_else_can_stop_it_the_menu_has_a_quit_row(self):
+        from gear_advisor.session import MenuModel, MenuRow, MenuSection
+        app = make()
+        opened = []
+        app.session.menu = lambda: MenuModel("t", [MenuSection("", [MenuRow("Close", ("close",))])])
+        app.menu.open = lambda model, x, y, status="": opened.append(model)
+        app.quit_row = True
+        app._open_menu()
+        self.assertEqual(opened[0].sections[-1].rows[-1], MenuRow("Quit Gear Advisor", ("quit",)))
+        app.quit_row = False
+        app._open_menu()
+        self.assertEqual(len(opened[1].sections[-1].rows), 1)
+
+    def test_quit_ends_the_program_with_the_code_that_stops_the_waiter(self):
+        from gear_advisor import winmain
+        app = make()
+        stopped = []
+        app._stop = lambda: stopped.append(True)
+        app.exit_code = 0
+        app.menu_action(("quit",))
+        self.assertEqual((app.exit_code, stopped), (winmain.QUIT, [True]))

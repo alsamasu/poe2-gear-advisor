@@ -1,15 +1,20 @@
 """The on-screen panel: an input-transparent window in KWin's on-screen-display layer."""
 import os
+import sys
 
-os.environ.setdefault("GDK_BACKEND", "x11")   # Wayland forbids a client placing its own window
+if sys.platform != "win32":
+    os.environ.setdefault("GDK_BACKEND", "x11")   # Wayland forbids a client placing its own window
 
 import cairo  # noqa: E402
 import gi  # noqa: E402
 
 gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gdk, GdkX11, GLib, Gtk  # noqa: E402,F401
-from Xlib import Xatom, display as xdisplay  # noqa: E402
+from gi.repository import Gdk, GLib, Gtk  # noqa: E402,F401
+
+if sys.platform != "win32":
+    from gi.repository import GdkX11  # noqa: E402,F401
+    from Xlib import Xatom, display as xdisplay  # noqa: E402
 
 from . import layout, menu_draw, notice_draw, panel_draw, passive_map  # noqa: E402
 from .advisor import PanelModel  # noqa: E402
@@ -18,10 +23,13 @@ from .placement import place  # noqa: E402
 _LOCK_TICKS, _LOCK_MS = 10, 15
 
 
-def _set_osd_type(xid: int) -> None:
+def _set_osd_type(gdk_window) -> None:
     """KWin stacks OnScreenDisplay windows above a fullscreen game; plain keep-above
     windows sit below it. GTK has no hint for this type, so set the atom directly,
-    before the window is mapped."""
+    before the window is mapped. Windows needs none of this: keep-above is enough there."""
+    if sys.platform == "win32":
+        return
+    xid = gdk_window.get_xid()
     d = xdisplay.Display()
     try:
         window = d.create_resource_object("window", xid)
@@ -77,7 +85,7 @@ class Panel(Gtk.Window):
                         place((x, y), (width, height), (geo.x, geo.y, geo.width, geo.height), self._offset))
         if not self._typed:
             self.realize()
-            _set_osd_type(self.get_window().get_xid())
+            _set_osd_type(self.get_window())
             # Clicks pass through to the game.
             self.get_window().input_shape_combine_region(cairo.Region(), 0, 0)
             self._typed = True
@@ -135,7 +143,7 @@ class Notice(Panel):
         self._target = layout.notice_spot(game, (width, height), self._scale)
         if not self._typed:
             self.realize()
-            _set_osd_type(self.get_window().get_xid())
+            _set_osd_type(self.get_window())
             self.get_window().input_shape_combine_region(cairo.Region(), 0, 0)
             self._typed = True
         self.resize(width, height)
@@ -221,7 +229,7 @@ class Menu(Gtk.Window):
         self._target = layout.menu_spot((geo.x, geo.y, geo.width, geo.height), (width, height), self._scale)
         if not self._typed:
             self.realize()
-            _set_osd_type(self.get_window().get_xid())
+            _set_osd_type(self.get_window())
             self._typed = True
         self.resize(width, height)
         self.show_all()

@@ -1,11 +1,14 @@
 """Settings: built-in defaults overlaid by an optional TOML file."""
 import os
+import sys
 import tomllib
 from dataclasses import dataclass, fields
 from pathlib import Path
 
 APP = "poe2-gear-advisor"
 GAME_DIR = Path("/mnt/SolidBank/Games/Steam/steamapps/common/Path of Exile 2")
+_WINDOWS_GAME_DIRS = (r"C:\Program Files (x86)\Grinding Gear Games\Path of Exile 2",
+                      r"C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2")
 
 
 @dataclass
@@ -25,19 +28,35 @@ class Config:
     game_dir: Path = GAME_DIR
 
 
-def config_dir() -> Path:
-    base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
-    return Path(base) / APP
+def config_dir(platform: str = sys.platform, env=os.environ, kind=Path) -> Path:
+    if platform == "win32":
+        return kind(env.get("APPDATA") or str(Path.home())) / APP
+    base = env.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
+    return kind(base) / APP
 
 
-def data_dir() -> Path:
-    base = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local/share")
-    return Path(base) / APP
+def data_dir(platform: str = sys.platform, env=os.environ, kind=Path) -> Path:
+    if platform == "win32":
+        return kind(env.get("LOCALAPPDATA") or str(Path.home())) / APP
+    base = env.get("XDG_DATA_HOME") or str(Path.home() / ".local/share")
+    return kind(base) / APP
+
+
+def windows_game_dir(data: Path, candidates=None) -> Path:
+    """The game's folder on Windows: where the running game was last seen, else the first
+    usual install folder that exists."""
+    noted = data / "game_dir.txt"
+    if noted.is_file():
+        return Path(noted.read_text(encoding="utf-8").strip())
+    candidates = [Path(c) for c in (candidates or _WINDOWS_GAME_DIRS)]
+    return next((c for c in candidates if c.is_dir()), candidates[0])
 
 
 def load(path: Path | None = None) -> Config:
     path = path or config_dir() / "config.toml"
     cfg = Config()
+    if sys.platform == "win32":
+        cfg.game_dir = windows_game_dir(data_dir())
     if not path.is_file():
         return cfg
     raw = tomllib.loads(path.read_text())

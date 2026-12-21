@@ -1,0 +1,12 @@
+PoE2 Gear Advisor - portable
+
+Unzip anywhere and run poe2-gear-advisor.exe. Nothing appears: it waits in the background
+and shows itself only while Path of Exile 2 has the keyboard. Run the game windowed or
+borderless; an exclusive fullscreen game covers the panels.
+
+In the game: hold Shift over an item for a verdict; Shift+` opens the menu, where you add
+a Maxroll build guide (copy its link first), pick your character, and can quit the tool.
+
+Settings and data are kept in %APPDATA%\poe2-gear-advisor and
+%LOCALAPPDATA%\poe2-gear-advisor (log.txt there says what it is doing).
+poe2-gear-advisor-cli.exe is the same program with a console, for commands.

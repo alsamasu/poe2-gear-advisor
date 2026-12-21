@@ -13,6 +13,8 @@ from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 from Xlib import X, XK, display as xdisplay  # noqa: E402
 from Xlib.protocol import event as xevent  # noqa: E402
 
+from .inputcore import _HOLD_S, CopyPlan, HoldWatch  # noqa: E402,F401
+
 GAME_CLASS = "steam_app_2694490"
 _MODIFIERS = {"control": ("Control", X.ControlMask, "Control_L", "Control_R"),
               "shift": ("Shift", X.ShiftMask, "Shift_L", "Shift_R"),
@@ -22,7 +24,6 @@ _LOCKS = (0, X.LockMask, X.Mod2Mask, X.LockMask | X.Mod2Mask)   # CapsLock, NumL
 _COPY_WAIT = 0.4
 _RELEASE_POLL_MS = 30
 _WATCH_MS = 25
-_HOLD_S = 0.15
 _BUTTONS = X.Button1Mask | X.Button2Mask | X.Button3Mask
 
 
@@ -32,55 +33,6 @@ def is_modifier(spec: str) -> bool:
 
 
 _MOD_BITS = X.ShiftMask | X.ControlMask | X.Mod1Mask | X.Mod4Mask
-
-
-class HoldWatch:
-    """Turns samples of "is the modifier held / is anything else pressed" into 'down' and
-    'up'. The modifier has to be held alone for a moment first, so typing a capital
-    letter or shift-clicking never counts."""
-
-    def __init__(self, hold: float = _HOLD_S):
-        self.hold = hold
-        self._state = "idle"     # idle | pending | fired | blocked
-        self._since = 0.0
-
-    def sample(self, now: float, held: bool, busy: bool) -> str | None:
-        if not held:
-            fired, self._state = self._state == "fired", "idle"
-            return "up" if fired else None
-        if self._state == "idle":
-            self._state, self._since = ("blocked" if busy else "pending"), now
-        elif self._state == "pending":
-            if busy:
-                self._state = "blocked"
-            elif now - self._since >= self.hold:
-                self._state = "fired"
-                return "down"
-        return None
-
-
-class CopyPlan:
-    """Which copy keystroke to send. Games differ in what they accept while a modifier
-    is held, so untried ways are tried one per press until one returns an item; that
-    one is then kept."""
-
-    def __init__(self, count: int, locked: int | None = None):
-        self.count = count
-        self.locked = locked if locked is not None and 0 <= locked < count else None
-        self._next = 0
-
-    def pick(self) -> int:
-        return self.locked if self.locked is not None else self._next % self.count
-
-    def result(self, index: int, got_item: bool, learning: bool) -> bool:
-        """Report how a try went. Returns True when this try settled the choice."""
-        if not learning or self.locked is not None:
-            return False
-        if got_item:
-            self.locked = index
-            return True
-        self._next += 1
-        return False
 
 
 def parse_key(spec: str) -> tuple[list[str], str]:

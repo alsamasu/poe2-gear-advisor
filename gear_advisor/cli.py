@@ -149,6 +149,24 @@ def cmd_status(cfg: config.Config) -> int:
     return 0
 
 
+def cmd_selftest() -> int:
+    """Check that the packaged program has what it needs to draw and to open windows."""
+    import tempfile
+
+    from . import notice_draw, passive_map, passives, ui_panel
+    with tempfile.TemporaryDirectory() as directory:
+        out = Path(directory) / "notice.png"
+        notice_draw.render_png("Passives 1/2 - next: Attribute: Dexterity", str(out))
+        size = out.stat().st_size
+        tree = passives.Tree.load(gamedata_dir() / passives.FILE)
+        if tree is not None:
+            passive_map.render_png(tree, set(), [tree.by_hash(n) for n in tree.numbers()[:3]],
+                                   str(Path(directory) / "map.png"))
+    ui_panel.Panel().destroy()
+    print(f"selftest ok: text drawn ({size} bytes), window made, passive tree {'read' if tree else 'absent'}")
+    return 0
+
+
 def _read(source: str) -> str:
     return sys.stdin.read() if source == "-" else Path(source).read_text()
 
@@ -178,7 +196,15 @@ def main(argv: list[str] | None = None, fetch=None) -> int:
             model = adv.evaluate(text) if command == "eval" else adv.mark_equipped(text)
             print(render(model))
             return 0
+        if command == "selftest" and not args:
+            return cmd_selftest()
+        if command == "wait" and not args:
+            from . import winmain
+            return winmain.main()
         if command == "run" and args in ([], ["--with-game"]):
+            if sys.platform == "win32" and getattr(sys, "frozen", False):
+                from . import winmain
+                winmain.log_to_file()
             from . import app
             return app.main(cfg, with_game=bool(args))
     except Setup as exc:

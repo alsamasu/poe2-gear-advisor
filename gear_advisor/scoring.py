@@ -163,7 +163,24 @@ def score(item: Item, spec: SlotSpec, level: int, gd: GameData, cfg: Config,
     return SlotScore(rows, total, partial, unranked, unrecognised)
 
 
+_DAMAGE_KEYS = ("pdps", "edps")
+
+
+def _damage(score_: SlotScore) -> float | None:
+    """The weapon damage number the guide ranks first, if that is what it ranks first."""
+    first = score_.rows[0] if score_.rows else None
+    return first.value if first and first.key in _DAMAGE_KEYS and first.evaluated else None
+
+
 def verdict(new: SlotScore, old: SlotScore, cfg: Config) -> Verdict:
+    # A weapon is its damage. The other rows are each measured against the best roll of
+    # that one mod, which says how good the roll is, not how much it is worth beside
+    # damage; so they only settle the verdict between weapons of about the same damage.
+    ours, theirs = _damage(new), _damage(old)
+    if ours is not None and theirs:
+        pct = (ours - theirs) / theirs * 100
+        if abs(pct) > cfg.sidegrade_pct:
+            return Verdict("UPGRADE" if pct > 0 else "WORSE", pct)
     if old.total == 0:
         return Verdict("UPGRADE", None) if new.total > 0 else Verdict("SIDEGRADE", 0)
     pct = (new.total - old.total) / old.total * 100

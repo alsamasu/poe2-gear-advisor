@@ -8,9 +8,14 @@ import traceback
 from . import cli, config, gamble, gamedata, layout
 from .advisor import PanelModel
 from .character import LogTail
-from .session import Session
-from .ui_input import Input
+from .session import MenuRow, Session
 from .ui_panel import GLib, Gtk, Menu, Notice, Panel
+from .winmain import QUIT
+
+if sys.platform == "win32":
+    from .ui_input_win import Input
+else:
+    from .ui_input import Input
 
 _MARK_SHOWN_MS = 2000
 _NOTICE_SHOWN_MS = 5000
@@ -25,6 +30,9 @@ _NEVER_CHECKS = 60    # no game window at all for three minutes after being star
 class App:
     def __init__(self, cfg: config.Config, with_game: bool = False):
         self.cfg = cfg
+        # Windows has no service manager stopping the tool, so its menu offers to.
+        self.quit_row = sys.platform == "win32"
+        self.exit_code = 0
         self._with_game = with_game
         self._game_seen = False
         self._game_missing = 0
@@ -145,7 +153,10 @@ class App:
     # ------------------------------------------------------------------- menu
     def _open_menu(self, status: str = "") -> None:
         self.panel.hide_panel()
-        self.menu.open(self.session.menu(), *self.input.pointer(), status=status)
+        model = self.session.menu()
+        if self.quit_row:
+            model.sections[-1].rows.append(MenuRow("Quit Gear Advisor", ("quit",)))
+        self.menu.open(model, *self.input.pointer(), status=status)
 
     def toggle_menu(self) -> None:
         if self.menu.is_open:
@@ -158,6 +169,9 @@ class App:
     def menu_action(self, action: tuple) -> None:
         if action == ("close",):
             self._close_menu()
+        elif action == ("quit",):
+            self.exit_code = QUIT
+            self._stop()
         elif action == ("import",):
             if not self._busy:
                 self._busy = True
@@ -248,11 +262,16 @@ class App:
         GLib.timeout_add_seconds(_LOG_POLL_S, self.poll_log)
         if self._with_game:
             GLib.timeout_add_seconds(_GAME_POLL_S, self.watch_game)
-        for sig in (signal.SIGINT, signal.SIGTERM):
-            GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, sig, self._quit)
+        if sys.platform != "win32":
+            for sig in (signal.SIGINT, signal.SIGTERM):
+                GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, sig, self._quit)
         print(f"poe2-gear-advisor running: {self.session.describe()}", file=sys.stderr, flush=True)
         Gtk.main()
-        return 0
+        return self.exit_code
+
+    @staticmethod
+    def _stop() -> None:
+        Gtk.main_quit()
 
     @staticmethod
     def _quit() -> bool:

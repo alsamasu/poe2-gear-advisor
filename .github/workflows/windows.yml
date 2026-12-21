@@ -1,0 +1,56 @@
+name: windows
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            zip
+            mingw-w64-ucrt-x86_64-python
+            mingw-w64-ucrt-x86_64-python-gobject
+            mingw-w64-ucrt-x86_64-python-cairo
+            mingw-w64-ucrt-x86_64-gtk3
+            mingw-w64-ucrt-x86_64-pyinstaller
+      - name: Tests that do not need a Linux display
+        run: python -m unittest tests.test_ui_input_win tests.test_windows tests.test_passives tests.test_session tests.test_scoring tests.test_gamble tests.test_config tests.test_layout tests.test_app_passives
+      - name: Build
+        run: cd packaging && pyinstaller --noconfirm --distpath ../dist --workpath ../build gear-advisor.spec
+      - name: The packaged program runs, reaches the game data and draws
+        run: |
+          export APPDATA="$PWD/smoke/roaming" LOCALAPPDATA="$PWD/smoke/local"
+          ./dist/poe2-gear-advisor/poe2-gear-advisor-cli.exe update-data
+          ./dist/poe2-gear-advisor/poe2-gear-advisor-cli.exe selftest
+      - name: Portable zip
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"; [ "$GITHUB_REF_TYPE" = tag ] || VERSION="0.0.0-dev"
+          echo "GA_VERSION=$VERSION" >> "$GITHUB_ENV"
+          cp packaging/PORTABLE.txt dist/poe2-gear-advisor/README.txt
+          cd dist && zip -qr "poe2-gear-advisor-$VERSION-portable.zip" poe2-gear-advisor
+      - name: Installer
+        shell: pwsh
+        run: '& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" packaging\installer.iss'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            dist/*.zip
+            dist/*-setup.exe
+      - name: Release
+        if: github.ref_type == 'tag'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/*.zip dist/*-setup.exe --prerelease --title "$GITHUB_REF_NAME" --notes-file packaging/RELEASE_NOTES.md
